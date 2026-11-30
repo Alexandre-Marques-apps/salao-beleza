@@ -5148,7 +5148,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     .tt-jo-prog i{display:block;height:100%;background:var(--ouro);transform-origin:left center;animation:tt-prog linear both;}
     /* COLUNA DIREITA — detalhes + miniaturas + ações */
     .tt-jo-side{grid-area:side;display:flex;flex-direction:column;min-width:0;min-height:0;}
-    .tt-jo-det{animation:tt-foto-in .6s var(--saida) both;}
+    .tt-jo-det{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;animation:tt-foto-in .6s var(--saida) both;}
     .tt-jo-tag{font:800 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;letter-spacing:.34em;text-transform:uppercase;color:var(--ouro-txt);}
     .tt-jo-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(30px,min(3.6vw,6.4vh),54px);line-height:1.05;color:var(--marrom);margin:.26em 0 .14em;}
     .tt-jo-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(26px,min(3vw,5vh),44px);background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.5em;}
@@ -5162,8 +5162,13 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     .tt-joias .tt-back{top:auto;bottom:max(16px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));}
     /* foto ~5% menor para o botão Voltar não sobrepor */
     .tt-joias .tt-jo-stage{margin-bottom:clamp(50px,7vh,72px);}
-    /* miniaturas ~5% maiores */
-    .tt-joias .tt-thumb{width:clamp(60px,6.1vw,82px);}
+    /* miniaturas maiores + barra de rolagem visível para navegar todas as peças */
+    .tt-joias .tt-thumbs{flex:0 0 auto;}
+    .tt-joias .tt-thumb{width:clamp(66px,6.6vw,92px);}
+    .tt-joias .tt-thumbstrip{-webkit-mask-image:none;mask-image:none;padding-bottom:14px;scrollbar-width:thin;scrollbar-color:var(--ouro-claro) rgba(154,125,86,.14);}
+    .tt-joias .tt-thumbstrip::-webkit-scrollbar{display:block;height:9px;}
+    .tt-joias .tt-thumbstrip::-webkit-scrollbar-track{background:rgba(154,125,86,.14);border-radius:9px;}
+    .tt-joias .tt-thumbstrip::-webkit-scrollbar-thumb{background:var(--ouro-claro);border-radius:9px;}
     /* CTAs menores nesta tela */
     .tt-joias .tt-acoes .tt-cta{flex:1;min-width:0;min-height:0;padding:clamp(9px,1.3vh,13px) clamp(12px,1.3vw,16px);border-radius:clamp(16px,2vw,22px);gap:clamp(9px,1.2vw,14px);}
     .tt-joias .tt-acoes .tt-cta-ic{width:clamp(36px,4.6vh,46px);}
