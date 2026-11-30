@@ -135,6 +135,7 @@ function getSalonSlots(dmy){
 // Banner promocional + material educativo, editável pelo admin e
 // guardado no banco (salon_settings key='portal').
 const DEFAULT_PORTAL = {
+  capa:'',   // foto de capa do app da cliente (vazio = usa /morgane.jpg)
   hero:{
     ativo:true,
     scriptTop:'Sua beleza,',
@@ -3849,7 +3850,7 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
       <div className="cp-hero" ref={heroRef} aria-hidden="true">
         <div className="cp-hero-brilho"/>
         <div className="cp-hero-media">
-          <img className="cp-hero-img" src={FOTO_MORGANE} alt="" fetchpriority="high" decoding="async"/>
+          <img className="cp-hero-img" src={portal.capa||FOTO_MORGANE} alt="" fetchpriority="high" decoding="async"/>
         </div>
         <div className="cp-hero-luz"/>
         <div className="cp-hero-veu"/>
@@ -4074,7 +4075,7 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
           <div className="cp-pane" key="sobre">
             <div className="cp-card">
               <div className="cp-sobre-topo">
-                <div className="cp-sobre-foto"><img src={FOTO_MORGANE} alt="Morgane Faoli" decoding="async"/></div>
+                <div className="cp-sobre-foto"><img src={portal.capa||FOTO_MORGANE} alt="Morgane Faoli" decoding="async"/></div>
                 <div>
                   <div style={{fontFamily:'Parisienne,cursive',fontSize:32,lineHeight:1.05,...GOLD_TEXT}}>Morgane Faoli</div>
                   <div style={{fontSize:10.5,fontWeight:800,letterSpacing:3,textTransform:'uppercase',color:'var(--ouro)',marginTop:2}}>Nail Designer</div>
@@ -4435,6 +4436,35 @@ function PortalAdmin({toast2}){
   }
   const removeFoto=i=>setCfg(c=>({...c,hero:{...c.hero,fotos:(c.hero.fotos||[]).filter((_,idx)=>idx!==i)}}))
 
+  const capaRef=useRef(null)
+  function redimensionaCapa(file){
+    return new Promise((resolve,reject)=>{
+      const r=new FileReader()
+      r.onerror=()=>reject(new Error('read'))
+      r.onload=()=>{
+        const img=new Image()
+        img.onerror=()=>reject(new Error('img'))
+        img.onload=()=>{
+          const maxW=1100
+          const esc=Math.min(1,maxW/img.width)
+          const w=Math.round(img.width*esc),h=Math.round(img.height*esc)
+          const c=document.createElement('canvas');c.width=w;c.height=h
+          c.getContext('2d').drawImage(img,0,0,w,h)
+          resolve(c.toDataURL('image/jpeg',0.85))
+        }
+        img.src=r.result
+      }
+      r.readAsDataURL(file)
+    })
+  }
+  async function addCapa(e){
+    const f=e.target.files&&e.target.files[0]; e.target.value=''
+    if(!f)return
+    try{ const dataUrl=await redimensionaCapa(f); setCfg(c=>({...c,capa:dataUrl})) }
+    catch{ toast2('Não consegui processar a imagem.',false) }
+  }
+  const removeCapa=()=>setCfg(c=>({...c,capa:''}))
+
   async function salvar(){
     const ok=await salvarPortal(cfg)
     setSaved(true)
@@ -4447,6 +4477,23 @@ function PortalAdmin({toast2}){
 
   return(
     <div style={{maxWidth:680}}>
+      {/* FOTO DE CAPA */}
+      <div className="card">
+        <div className="card-hd"><span className="ch">Foto de capa</span></div>
+        <div style={{padding:'0 22px 20px'}}>
+          <div style={{fontSize:13,color:T.onSurfaceLow,lineHeight:1.6,marginBottom:12}}>A foto que abre o app da cliente (topo) e aparece na aba <b>Sobre</b>. Use uma imagem na <b>vertical</b> e de boa qualidade.</div>
+          <div style={{position:'relative',width:'100%',maxWidth:240,aspectRatio:'3 / 4',borderRadius:14,overflow:'hidden',background:T.surfaceLow,boxShadow:'0 10px 26px -14px rgba(120,80,30,.4)'}}>
+            <img src={cfg.capa||FOTO_MORGANE} alt="Capa" style={{width:'100%',height:'100%',objectFit:'cover',objectPosition:'50% 16%',display:'block'}}/>
+          </div>
+          <div style={{display:'flex',gap:8,marginTop:12,flexWrap:'wrap',alignItems:'center'}}>
+            <button onClick={()=>capaRef.current&&capaRef.current.click()} className="btn btn-primary" style={{padding:'10px 16px',fontSize:13}}>Trocar foto de capa</button>
+            {cfg.capa&&<button onClick={removeCapa} className="btn btn-ghost btn-sm">Usar a padrão</button>}
+          </div>
+          <input ref={capaRef} type="file" accept="image/*" onChange={addCapa} style={{display:'none'}}/>
+          <div style={{...hint,marginTop:10}}>Depois de trocar, clique em <b>Salvar</b> no fim da página para publicar.</div>
+        </div>
+      </div>
+
       {/* HERO / DESTAQUE DO PORTAL */}
       <div className="card">
         <div className="card-hd">
