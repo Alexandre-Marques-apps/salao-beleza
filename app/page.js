@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { PIX, pixConferido } from '../lib/pix.js'
+import { JOIAS, JOIAS_CATEGORIAS } from '../lib/joias-catalogo.js'
 
 // ── Proxy de dados ─────────────────────────────────────
 // Imita a fatia da API do Supabase que o app usa, mas roteia todas as
@@ -4628,6 +4629,8 @@ const TtIco={
   sair:()=>(<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h3.5A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5H14"/><path d="M10 16l-4-4 4-4M6 12h10"/></svg>),
   qr:()=>(<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M14 14h2.6v2.6H14zM17.9 17.9h2.6v2.6h-2.6zM17.9 14h2.6M14 17.9v2.6"/></svg>),
   cadeado:()=>(<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>),
+  selo:()=>(<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 2.4l2.3 4.7 5.2.76-3.75 3.66.88 5.18L12 18.9l-4.66 2.4.88-5.18L4.47 8.46l5.2-.76z"/></svg>),
+  joia:()=>(<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18M8.5 3l-1.5 6 5 12M15.5 3l1.5 6-5 12"/></svg>),
   apagar:()=>(<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8.5 5H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8.5L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>),
 }
 
@@ -4657,6 +4660,10 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   // n conta as trocas — reinicia o relógio e a barrinha de progresso.
   const [foto,setFoto]=useState({i:0,prev:null,n:0})
   const [info,setInfo]=useState({i:0,prev:null,n:0})
+  // Marketplace de Joias (vitrine de semijoias — catálogo estático)
+  const [joiaCat,setJoiaCat]=useState('Todas')
+  const [joia,setJoia]=useState({i:0,prev:null,n:0})
+  const joiasFiltradas=useMemo(()=>joiaCat==='Todas'?JOIAS:JOIAS.filter(j=>j.categoria===joiaCat),[joiaCat])
   const stripRef=useRef(null)
   const toque=useRef(null)
   useBrilhoVidro()
@@ -4690,6 +4697,9 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   const irFoto=passo=>{ if(nFotos<2)return; setFoto(s=>{const c=s.i%nFotos;return{i:(c+passo+nFotos)%nFotos,prev:c,n:s.n+1}}) }
   const fotoEm=i=>setFoto(s=>{const c=nFotos?s.i%nFotos:0;return i===c?s:{i,prev:c,n:s.n+1}})
   const irInfo=passo=>{ if(nBanners<2)return; setInfo(s=>{const c=s.i%nBanners;return{i:(c+passo+nBanners)%nBanners,prev:c,n:s.n+1}}) }
+  const irJoia=passo=>{ const n=joiasFiltradas.length; if(n<1)return; setJoia(s=>({i:(((s.i+passo)%n)+n)%n,prev:s.i,n:s.n+1})) }
+  const joiaEm=i=>setJoia(s=>(i===s.i?s:{i,prev:s.i,n:s.n+1}))
+  const abrirJoias=()=>{setJoiaCat('Todas');setJoia({i:0,prev:null,n:0});setView('joias')}
 
   // Avanço automático: cada carrossel tem o seu relógio, que recomeça quando alguém toca
   useEffect(()=>{
@@ -5070,6 +5080,41 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
       .tt-info-item.in{animation:tt-foto-in .5s ease both;}
       .tt-info-item.out{animation:none;opacity:0;}
     }
+
+    /* ── Marketplace de Joias ── */
+    .tt-joias{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;row-gap:clamp(8px,1.6vh,16px);}
+    .tt-jo-head{text-align:center;padding-top:clamp(26px,4vh,44px);}
+    .tt-jo-title{font-family:'Noto Serif',serif;font-weight:600;font-size:clamp(26px,min(3.4vw,6vh),46px);line-height:1;letter-spacing:.06em;text-transform:uppercase;color:var(--marrom);margin-top:.22em;}
+    .tt-jo-title span{background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+    .tt-jo-cats{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:2px;}
+    .tt-jo-cat{border:1px solid var(--linha-forte);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:8px 16px;font:700 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;cursor:pointer;transition:.25s;white-space:nowrap;}
+    .tt-jo-cat.on{background:var(--dourado);color:#fff;border-color:transparent;box-shadow:0 6px 16px -6px rgba(184,134,47,.6);}
+    .tt-jo-stage{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);column-gap:clamp(18px,2.4vw,34px);min-height:0;align-items:stretch;}
+    .tt-jo-photo{position:relative;min-height:0;border-radius:clamp(18px,2.2vw,28px);overflow:hidden;background:#f1e7d8;box-shadow:0 0 0 3px #fff,0 24px 54px -22px rgba(120,80,30,.45);touch-action:pan-y;isolation:isolate;}
+    .tt-jo-photo-bg{position:absolute;inset:-8%;background-size:cover;background-position:center;filter:blur(22px) brightness(1.05) saturate(1.15);}
+    .tt-jo-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;animation:tt-foto-zoom 1.1s var(--saida) both;-webkit-user-drag:none;}
+    .tt-jo-det{display:flex;flex-direction:column;justify-content:center;min-width:0;padding-right:clamp(4px,1vw,16px);animation:tt-foto-in .6s var(--saida) both;}
+    .tt-jo-tag{font:800 clamp(10px,.9vw,12px)/1 'Manrope',sans-serif;letter-spacing:.3em;text-transform:uppercase;color:var(--ouro-txt);}
+    .tt-jo-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(24px,min(3vw,5vh),42px);line-height:1.08;color:var(--marrom);margin:.3em 0 .12em;}
+    .tt-jo-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(22px,min(2.6vw,4.4vh),36px);background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.4em;}
+    .tt-jo-desc{font:400 clamp(13px,1.15vw,16px)/1.5 'Manrope',sans-serif;color:var(--ink2);margin:0 0 1em;max-width:48ch;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;}
+    .tt-jo-selo{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;color:var(--ouro-txt);font:700 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;background:#fffdf9;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;}
+    .tt-jo-selo svg{color:var(--ouro);}
+    .tt-jo-thumbs{display:flex;align-items:center;min-width:0;}
+    .tt-jo-thumbs .tt-thumbstrip{justify-content:flex-start;}
+    .tt-joias .tt-acoes{display:flex;gap:clamp(10px,1.4vw,16px);}
+    .tt-joias .tt-acoes .tt-cta{flex:1;min-width:0;}
+    @media (orientation:portrait){
+      .tt-jo-stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.3fr) auto;row-gap:14px;}
+      .tt-jo-desc{-webkit-line-clamp:4;}
+    }
+    /* botão de entrada na vitrine */
+    .tt-vitrine .tt-acoes{flex-wrap:wrap;}
+    .tt-joiasbtn{flex:1 1 100%;display:flex;align-items:center;gap:13px;border:0;cursor:pointer;border-radius:clamp(16px,1.8vw,22px);padding:clamp(12px,1.5vh,18px) clamp(14px,1.6vw,20px);text-align:left;color:#fff;background:var(--dourado);box-shadow:0 14px 30px -12px rgba(184,134,47,.7);}
+    .tt-joiasbtn .ic{flex:0 0 auto;display:grid;place-items:center;}
+    .tt-joiasbtn b{display:block;font:800 clamp(14px,1.3vw,17px)/1.1 'Manrope',sans-serif;}
+    .tt-joiasbtn small{display:block;font:600 clamp(10px,.95vw,12px)/1.2 'Manrope',sans-serif;opacity:.9;margin-top:2px;}
+    .tt-joiasbtn-go{flex:0 0 auto;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;margin-left:auto;color:var(--marrom);}
   `
 
   // ── Pagar com Pix: QR + chave CNPJ + o que conferir no app do banco ──
@@ -5161,6 +5206,85 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
             <button className="tt-go" onClick={idView==='phone'?identificar:cadastrar} disabled={loading}>
               {loading?'Aguarde…':(idView==='phone'?'Continuar':'Começar a agendar')}
               {!loading&&<TtIco.seta/>}
+            </button>
+          </div>
+        </div>
+      </>
+    )
+  }
+
+  // ── Marketplace de Joias (vitrine de semijoias) ──
+  if(view==='joias'){
+    const jc=joiasFiltradas
+    const nJ=jc.length
+    const jCur=nJ?((joia.i%nJ)+nJ)%nJ:0
+    const item=nJ?jc[jCur]:null
+    return(
+      <>
+        <style>{G}</style>
+        <style>{TOTEM_CSS}</style>
+        <div className="tt-wrap tt-joias">
+          <button className="tt-back vidro vidro-claro" onClick={voltarTotem}><TtIco.seta esq/> Voltar</button>
+
+          <header className="tt-jo-head tt-in" style={{'--d':'.05s'}}>
+            <div className="tt-brand-eyebrow">Semijoias folheadas · antialérgico</div>
+            <div className="tt-jo-title">Morgane <span>Joias</span></div>
+          </header>
+
+          <div className="tt-jo-cats tt-in" style={{'--d':'.1s'}}>
+            {JOIAS_CATEGORIAS.map(c=>(
+              <button key={c} className={'tt-jo-cat'+(c===joiaCat?' on':'')}
+                onClick={()=>{setJoiaCat(c);setJoia({i:0,prev:null,n:joia.n+1})}}>{c}</button>
+            ))}
+          </div>
+
+          {item?(
+            <section className="tt-jo-stage tt-in" style={{'--d':'.14s'}}
+              onPointerDown={e=>{toque.current=e.target.closest('button')?null:{x:e.clientX,y:e.clientY}}}
+              onPointerUp={e=>{const t=toque.current;toque.current=null;if(!t)return;const dx=e.clientX-t.x,dy=e.clientY-t.y;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy))irJoia(dx<0?1:-1)}}>
+              <div className="tt-jo-photo" key={'ph'+item.slug}>
+                <div className="tt-jo-photo-bg" style={{backgroundImage:`url("${item.foto}")`}}/>
+                <img className="tt-jo-img" src={item.foto} alt={item.nome} draggable={false}/>
+                {nJ>1&&<>
+                  <button className="tt-nav esq vidro vidro-claro" onClick={()=>irJoia(-1)} aria-label="Anterior"><TtIco.seta esq/></button>
+                  <button className="tt-nav dir vidro vidro-claro" onClick={()=>irJoia(1)} aria-label="Próxima"><TtIco.seta/></button>
+                  <div className="tt-count vidro vidro-claro" aria-hidden="true"><b>{dois(jCur+1)}</b> / {dois(nJ)}</div>
+                </>}
+              </div>
+              <div className="tt-jo-det" key={'dt'+item.slug}>
+                <div className="tt-jo-tag">{item.categoria}</div>
+                <h2 className="tt-jo-nome">{item.nome}</h2>
+                <div className="tt-jo-preco">{item.precoLabel}</div>
+                <p className="tt-jo-desc">{item.descricao}</p>
+                <div className="tt-jo-selo"><TtIco.selo/> Folheada a ouro · processo antialérgico</div>
+              </div>
+            </section>
+          ):(
+            <div className="tt-jo-stage"><div className="tt-ph"><div className="i">💍</div><div>Nenhuma peça nesta categoria.</div></div></div>
+          )}
+
+          <div className="tt-jo-thumbs tt-in" style={{'--d':'.2s'}}>
+            <div className="tt-thumbstrip" ref={stripRef}>
+              {jc.map((j,i)=>(
+                <button key={j.slug} className={'tt-thumb'+(i===jCur?' on':'')} onClick={()=>joiaEm(i)} aria-label={j.nome}>
+                  <img src={j.foto} alt="" draggable={false}/>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="tt-acoes tt-in" style={{'--d':'.26s'}}>
+            <button className="tt-cta" onClick={abrirAgendar}>
+              <span className="tt-cta-ic vidro vidro-claro"><TtIco.cal/></span>
+              <span className="tt-cta-text">
+                <span className="tt-cta-t1">Quero experimentar</span>
+                <span className="tt-cta-t2">Agende um horário com a Morgane</span>
+              </span>
+              <span className="tt-cta-go vidro vidro-claro"><TtIco.seta/></span>
+            </button>
+            <button className="tt-pixbtn vidro vidro-claro" onClick={()=>setView('pix')}>
+              <span className="ic"><TtIco.qr/></span>
+              <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
             </button>
           </div>
         </div>
@@ -5290,6 +5414,11 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
         <button className="tt-pixbtn vidro vidro-claro tt-in" style={{'--d':'.4s'}} onClick={()=>setView('pix')}>
           <span className="ic"><TtIco.qr/></span>
           <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
+        </button>
+        <button className="tt-joiasbtn tt-in" style={{'--d':'.46s'}} onClick={abrirJoias}>
+          <span className="ic"><TtIco.joia/></span>
+          <span><b>Morgane Joias</b><small>Vitrine de semijoias</small></span>
+          <span className="tt-joiasbtn-go vidro vidro-claro"><TtIco.seta/></span>
         </button>
         </div>
       </div>
