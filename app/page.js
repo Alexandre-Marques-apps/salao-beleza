@@ -4722,9 +4722,19 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     el.scrollTo({left:Math.max(0,th.offsetLeft-(el.clientWidth-th.offsetWidth)/2),behavior:'smooth'})
   },[fCur,view,nFotos])
 
-  // Se a cliente parar no meio do agendamento, volta ao totem sozinho
+  // Carrossel de joias: avanço automático contínuo (vitrine de produtos)
+  const durJoia=5000
   useEffect(()=>{
-    if(view==='display')return
+    if(view!=='joias'||joiasFiltradas.length<2)return
+    const t=setTimeout(()=>irJoia(1),durJoia)
+    return()=>clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[view,joia.n,joiaCat])
+
+  // Se a cliente parar no meio do agendamento, volta ao totem sozinho
+  // (a vitrine de joias fica rodando: não volta sozinha)
+  useEffect(()=>{
+    if(view==='display'||view==='joias')return
     let t
     const reset=()=>{clearTimeout(t);t=setTimeout(voltarTotem,120000)}
     reset()
@@ -5082,31 +5092,48 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     }
 
     /* ── Marketplace de Joias ── */
-    .tt-joias{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto auto;row-gap:clamp(8px,1.6vh,16px);}
-    .tt-jo-head{text-align:center;padding-top:clamp(26px,4vh,44px);}
-    .tt-jo-title{font-family:'Noto Serif',serif;font-weight:600;font-size:clamp(26px,min(3.4vw,6vh),46px);line-height:1;letter-spacing:.06em;text-transform:uppercase;color:var(--marrom);margin-top:.22em;}
+    .tt-joias{display:grid;height:100%;min-height:0;
+      grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);
+      grid-template-rows:auto minmax(0,1fr);
+      grid-template-areas:"head cats" "stage side";
+      column-gap:clamp(20px,2.8vw,44px);row-gap:clamp(10px,1.8vh,20px);}
+    .tt-jo-head{grid-area:head;align-self:center;}
+    .tt-jo-head .tt-brand-eyebrow{display:block;text-align:left;}
+    .tt-jo-title{font-family:'Noto Serif',serif;font-weight:600;font-size:clamp(30px,min(3.8vw,7vh),56px);line-height:.98;letter-spacing:.06em;text-transform:uppercase;color:var(--marrom);margin-top:.18em;}
     .tt-jo-title span{background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
-    .tt-jo-cats{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:2px;}
-    .tt-jo-cat{border:1px solid var(--linha-forte);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:8px 16px;font:700 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;cursor:pointer;transition:.25s;white-space:nowrap;}
+    .tt-jo-cats{grid-area:cats;display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end;align-content:center;align-items:center;}
+    .tt-jo-cat{border:1px solid var(--linha-forte);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:9px 18px;font:700 clamp(12px,1.05vw,14px)/1 'Manrope',sans-serif;cursor:pointer;transition:.25s;white-space:nowrap;}
     .tt-jo-cat.on{background:var(--dourado);color:#fff;border-color:transparent;box-shadow:0 6px 16px -6px rgba(184,134,47,.6);}
-    .tt-jo-stage{display:grid;grid-template-columns:minmax(0,46fr) minmax(0,54fr);column-gap:clamp(18px,2.4vw,34px);min-height:0;align-items:stretch;}
-    .tt-jo-photo{position:relative;min-height:0;border-radius:clamp(18px,2.2vw,28px);overflow:hidden;background:#f1e7d8;box-shadow:0 0 0 3px #fff,0 24px 54px -22px rgba(120,80,30,.45);touch-action:pan-y;isolation:isolate;}
-    .tt-jo-photo-bg{position:absolute;inset:-8%;background-size:cover;background-position:center;filter:blur(22px) brightness(1.05) saturate(1.15);}
-    .tt-jo-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;animation:tt-foto-zoom 1.1s var(--saida) both;-webkit-user-drag:none;}
-    .tt-jo-det{display:flex;flex-direction:column;justify-content:center;min-width:0;padding-right:clamp(4px,1vw,16px);animation:tt-foto-in .6s var(--saida) both;}
-    .tt-jo-tag{font:800 clamp(10px,.9vw,12px)/1 'Manrope',sans-serif;letter-spacing:.3em;text-transform:uppercase;color:var(--ouro-txt);}
-    .tt-jo-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(24px,min(3vw,5vh),42px);line-height:1.08;color:var(--marrom);margin:.3em 0 .12em;}
-    .tt-jo-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(22px,min(2.6vw,4.4vh),36px);background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.4em;}
-    .tt-jo-desc{font:400 clamp(13px,1.15vw,16px)/1.5 'Manrope',sans-serif;color:var(--ink2);margin:0 0 1em;max-width:48ch;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden;}
-    .tt-jo-selo{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;color:var(--ouro-txt);font:700 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;background:#fffdf9;border:1px solid var(--linha);border-radius:999px;padding:8px 14px;}
+    /* FOTO GRANDE — o produto em destaque */
+    .tt-jo-stage{grid-area:stage;position:relative;min-height:0;border-radius:clamp(22px,2.6vw,34px);overflow:hidden;background:#f1e7d8;
+      box-shadow:0 0 0 3px #fff,0 34px 70px -26px rgba(120,80,30,.5),0 6px 20px rgba(160,110,60,.14);touch-action:pan-y;isolation:isolate;cursor:pointer;}
+    .tt-jo-stage::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(154,125,86,.14);z-index:5;}
+    .tt-jo-photo-bg{position:absolute;inset:-8%;background-size:cover;background-position:center;filter:blur(26px) brightness(1.05) saturate(1.2);}
+    .tt-jo-veu{position:absolute;inset:0;background:radial-gradient(78% 88% at 50% 45%,rgba(251,248,243,.04),rgba(251,248,243,.42));}
+    .tt-jo-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none;z-index:2;
+      animation:tt-foto-in .7s var(--saida) both,tt-foto-zoom 1.4s var(--saida) both;}
+    .tt-jo-img.tt-jo-out{z-index:1;animation:tt-foto-out .7s var(--saida) both;}
+    @keyframes tt-foto-out{from{opacity:1}to{opacity:0}}
+    .tt-jo-stage .tt-nav{width:64px;height:64px;margin-top:-32px;z-index:4;}
+    .tt-jo-prog{position:absolute;left:18px;right:18px;bottom:16px;height:4px;border-radius:3px;background:rgba(255,255,255,.55);overflow:hidden;z-index:4;}
+    .tt-jo-prog i{display:block;height:100%;background:var(--ouro);transform-origin:left center;animation:tt-prog linear both;}
+    /* COLUNA DIREITA — detalhes + miniaturas + ações */
+    .tt-jo-side{grid-area:side;display:flex;flex-direction:column;min-width:0;min-height:0;}
+    .tt-jo-det{animation:tt-foto-in .6s var(--saida) both;}
+    .tt-jo-tag{font:800 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;letter-spacing:.34em;text-transform:uppercase;color:var(--ouro-txt);}
+    .tt-jo-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(30px,min(3.6vw,6.4vh),54px);line-height:1.05;color:var(--marrom);margin:.26em 0 .14em;}
+    .tt-jo-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(26px,min(3vw,5vh),44px);background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.5em;}
+    .tt-jo-desc{font:400 clamp(14px,1.2vw,18px)/1.55 'Manrope',sans-serif;color:var(--ink2);margin:0 0 1.1em;max-width:52ch;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden;}
+    .tt-jo-selo{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;color:var(--ouro-txt);font:700 clamp(12px,1.05vw,14px)/1 'Manrope',sans-serif;background:#fffdf9;border:1px solid var(--linha);border-radius:999px;padding:9px 16px;}
     .tt-jo-selo svg{color:var(--ouro);}
-    .tt-jo-thumbs{display:flex;align-items:center;min-width:0;}
+    .tt-jo-thumbs{display:flex;align-items:center;min-width:0;margin-top:auto;padding-top:clamp(12px,2vh,20px);}
     .tt-jo-thumbs .tt-thumbstrip{justify-content:flex-start;}
-    .tt-joias .tt-acoes{display:flex;gap:clamp(10px,1.4vw,16px);}
+    .tt-joias .tt-acoes{display:flex;gap:clamp(10px,1.4vw,16px);margin-top:clamp(12px,1.8vh,18px);}
     .tt-joias .tt-acoes .tt-cta{flex:1;min-width:0;}
     @media (orientation:portrait){
-      .tt-jo-stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1.3fr) auto;row-gap:14px;}
-      .tt-jo-desc{-webkit-line-clamp:4;}
+      .tt-joias{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1.15fr) auto;grid-template-areas:"head" "cats" "stage" "side";}
+      .tt-jo-cats{justify-content:center;}
+      .tt-jo-desc{-webkit-line-clamp:3;}
     }
     /* botão de entrada na vitrine */
     .tt-vitrine .tt-acoes{flex-wrap:wrap;}
@@ -5219,6 +5246,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     const nJ=jc.length
     const jCur=nJ?((joia.i%nJ)+nJ)%nJ:0
     const item=nJ?jc[jCur]:null
+    const jPrev=(joia.prev!=null&&joia.prev<nJ&&joia.prev!==jCur)?jc[joia.prev]:null
     return(
       <>
         <style>{G}</style>
@@ -5242,15 +5270,24 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
             <section className="tt-jo-stage tt-in" style={{'--d':'.14s'}}
               onPointerDown={e=>{toque.current=e.target.closest('button')?null:{x:e.clientX,y:e.clientY}}}
               onPointerUp={e=>{const t=toque.current;toque.current=null;if(!t)return;const dx=e.clientX-t.x,dy=e.clientY-t.y;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy))irJoia(dx<0?1:-1)}}>
-              <div className="tt-jo-photo" key={'ph'+item.slug}>
-                <div className="tt-jo-photo-bg" style={{backgroundImage:`url("${item.foto}")`}}/>
-                <img className="tt-jo-img" src={item.foto} alt={item.nome} draggable={false}/>
-                {nJ>1&&<>
-                  <button className="tt-nav esq vidro vidro-claro" onClick={()=>irJoia(-1)} aria-label="Anterior"><TtIco.seta esq/></button>
-                  <button className="tt-nav dir vidro vidro-claro" onClick={()=>irJoia(1)} aria-label="Próxima"><TtIco.seta/></button>
-                  <div className="tt-count vidro vidro-claro" aria-hidden="true"><b>{dois(jCur+1)}</b> / {dois(nJ)}</div>
-                </>}
-              </div>
+              <div className="tt-jo-photo-bg" style={{backgroundImage:`url("${item.foto}")`}}/>
+              <div className="tt-jo-veu"/>
+              {jPrev&&<img key={'pv'+joia.n} className="tt-jo-img tt-jo-out" src={jPrev.foto} alt="" draggable={false}
+                onAnimationEnd={()=>setJoia(s=>s.prev==null?s:{...s,prev:null})}/>}
+              <img key={'cur'+item.slug} className="tt-jo-img" src={item.foto} alt={item.nome} draggable={false}/>
+              {nJ>1&&<>
+                <button className="tt-nav esq vidro vidro-claro" onClick={()=>irJoia(-1)} aria-label="Anterior"><TtIco.seta esq/></button>
+                <button className="tt-nav dir vidro vidro-claro" onClick={()=>irJoia(1)} aria-label="Próxima"><TtIco.seta/></button>
+                <div className="tt-count vidro vidro-claro" aria-hidden="true"><b>{dois(jCur+1)}</b> / {dois(nJ)}</div>
+                <div className="tt-jo-prog" aria-hidden="true"><i key={joia.n} style={{animationDuration:durJoia+'ms'}}/></div>
+              </>}
+            </section>
+          ):(
+            <section className="tt-jo-stage"><div className="tt-ph"><div className="i">💍</div><div>Nenhuma peça nesta categoria.</div></div></section>
+          )}
+
+          <aside className="tt-jo-side tt-in" style={{'--d':'.2s'}}>
+            {item&&(
               <div className="tt-jo-det" key={'dt'+item.slug}>
                 <div className="tt-jo-tag">{item.categoria}</div>
                 <h2 className="tt-jo-nome">{item.nome}</h2>
@@ -5258,35 +5295,31 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
                 <p className="tt-jo-desc">{item.descricao}</p>
                 <div className="tt-jo-selo"><TtIco.selo/> Folheada a ouro · processo antialérgico</div>
               </div>
-            </section>
-          ):(
-            <div className="tt-jo-stage"><div className="tt-ph"><div className="i">💍</div><div>Nenhuma peça nesta categoria.</div></div></div>
-          )}
-
-          <div className="tt-jo-thumbs tt-in" style={{'--d':'.2s'}}>
-            <div className="tt-thumbstrip" ref={stripRef}>
-              {jc.map((j,i)=>(
-                <button key={j.slug} className={'tt-thumb'+(i===jCur?' on':'')} onClick={()=>joiaEm(i)} aria-label={j.nome}>
-                  <img src={j.foto} alt="" draggable={false}/>
-                </button>
-              ))}
+            )}
+            <div className="tt-jo-thumbs">
+              <div className="tt-thumbstrip" ref={stripRef}>
+                {jc.map((j,i)=>(
+                  <button key={j.slug} className={'tt-thumb'+(i===jCur?' on':'')} onClick={()=>joiaEm(i)} aria-label={j.nome}>
+                    <img src={j.foto} alt="" draggable={false}/>
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-
-          <div className="tt-acoes tt-in" style={{'--d':'.26s'}}>
-            <button className="tt-cta" onClick={abrirAgendar}>
-              <span className="tt-cta-ic vidro vidro-claro"><TtIco.cal/></span>
-              <span className="tt-cta-text">
-                <span className="tt-cta-t1">Quero experimentar</span>
-                <span className="tt-cta-t2">Agende um horário com a Morgane</span>
-              </span>
-              <span className="tt-cta-go vidro vidro-claro"><TtIco.seta/></span>
-            </button>
-            <button className="tt-pixbtn vidro vidro-claro" onClick={()=>setView('pix')}>
-              <span className="ic"><TtIco.qr/></span>
-              <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
-            </button>
-          </div>
+            <div className="tt-acoes">
+              <button className="tt-cta" onClick={abrirAgendar}>
+                <span className="tt-cta-ic vidro vidro-claro"><TtIco.cal/></span>
+                <span className="tt-cta-text">
+                  <span className="tt-cta-t1">Quero experimentar</span>
+                  <span className="tt-cta-t2">Agende um horário com a Morgane</span>
+                </span>
+                <span className="tt-cta-go vidro vidro-claro"><TtIco.seta/></span>
+              </button>
+              <button className="tt-pixbtn vidro vidro-claro" onClick={()=>setView('pix')}>
+                <span className="ic"><TtIco.qr/></span>
+                <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
+              </button>
+            </div>
+          </aside>
         </div>
       </>
     )
