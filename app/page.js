@@ -3342,7 +3342,7 @@ function useBrilhoVidro(){
 }
 
 function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
-  const [tab,setTab]=useState('agendar')
+  const [tab,setTab]=useState('loja')
   const [srvs,setSrvs]=useState([])
   const [profs,setProfs]=useState([])
   const [ags,setAgs]=useState([])
@@ -3555,7 +3555,7 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
   if(fotoPopup)ultimaFotoRef.current=fotoPopup
   const pronto=!!(selProf&&selSrv&&selDmy&&selTime)
   const primeiroNome=(cliente.full_name||'').split(' ')[0]
-  const TABS=[{id:'agendar',l:'Agendar'},{id:'historico',l:'Reservas'},{id:'loja',l:'Loja'},{id:'sobre',l:'Sobre'}]
+  const TABS=[{id:'loja',l:'Loja'},{id:'agendar',l:'Agendar'},{id:'historico',l:'Reservas'},{id:'sobre',l:'Sobre'}]
   const lojaAtivasOrd=ordenaJoias((portalJoias.itens||[]).filter(j=>j&&j.ativo!==false))
   const LOJA_CATS=['Todas',...JOIAS_CAT_ORDER.filter(c=>lojaAtivasOrd.some(j=>j.categoria===c))]
   const lojaItens=lojaCat==='Todas'?lojaAtivasOrd:lojaAtivasOrd.filter(j=>j.categoria===lojaCat)
