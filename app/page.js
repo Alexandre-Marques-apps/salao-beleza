@@ -222,7 +222,8 @@ async function salvarMesa(cfg){
 // ── CATÁLOGO DE JOIAS (Marketplace do totem) ───────────
 // Semente no código (pedido Effeá #125); o catálogo real é editável
 // no ADM e guardado no banco (salon_settings key='joias').
-const DEFAULT_JOIAS = { itens: JOIAS, whatsapp:'' }
+const WA_MORGANE = '41984942166' // WhatsApp de vendas da Morgane (fallback do CTA da Loja)
+const DEFAULT_JOIAS = { itens: JOIAS, whatsapp: WA_MORGANE }
 async function carregarJoias(){
   try{
     const {data}=await supabase.from('salon_settings').select('value').eq('key','joias').single()
@@ -3560,8 +3561,11 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
   const lojaAtivasOrd=ordenaJoias((portalJoias.itens||[]).filter(j=>j&&j.ativo!==false))
   const LOJA_CATS=['Todas',...JOIAS_CAT_ORDER.filter(c=>lojaAtivasOrd.some(j=>j.categoria===c))]
   const lojaItens=lojaCat==='Todas'?lojaAtivasOrd:lojaAtivasOrd.filter(j=>j.categoria===lojaCat)
-  const waDig=(portalJoias.whatsapp||'').replace(/\D/g,'')
+  const waDig=((portalJoias.whatsapp||'').replace(/\D/g,''))||WA_MORGANE
   const waLojaLink=waDig.length>=10?(j)=>`https://wa.me/55${waDig}?text=${encodeURIComponent('Oi Morgane! Tenho interesse na peça '+j.nome+' ('+fmtCurrency(j.preco)+'). Está disponível?')}`:null
+  const lojaIdx=lojaSel?lojaItens.findIndex(x=>x.slug===lojaSel.slug):-1
+  const irPeca=(dir)=>{ if(lojaIdx<0||lojaItens.length<2)return; const n=(lojaIdx+dir+lojaItens.length)%lojaItens.length; setLojaSel(lojaItens[n]) }
+  const compartilharPeca=(j)=>{ const txt='Olha essa peça da Morgane Joias 💍\n'+j.nome+' — '+fmtCurrency(j.preco); if(navigator.share){navigator.share({title:j.nome,text:txt}).catch(()=>{})} else {window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank')} }
   const iTab=Math.max(0,TABS.findIndex(t=>t.id===tab))
   // a gota de vidro estica a cada troca de aba (alterna o nome da animação para ela tocar de novo)
   if(gota.current.ultimo!==iTab){gota.current.ultimo=iTab;gota.current.n++}
@@ -3817,6 +3821,13 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
     .cp-loja-det-desc{font:400 14.5px/1.6 Manrope,sans-serif;color:var(--ink2);margin:0 auto 14px;max-width:40ch;}
     .cp-loja-det-selo{display:inline-flex;align-items:center;gap:6px;color:var(--ouro);font:700 12px/1 Manrope,sans-serif;background:#fffdf9;border:1px solid var(--hair);border-radius:999px;padding:8px 14px;}
     .cp-loja-wa{display:block;margin-top:16px;text-align:center;text-decoration:none;background:#25D366;color:#fff;font:800 15px/1 Manrope,sans-serif;padding:15px;border-radius:14px;box-shadow:0 10px 24px -10px rgba(37,211,102,.6);}
+    .cp-loja-nav{position:absolute;top:50%;transform:translateY(-50%);width:40px;height:40px;border:none;border-radius:999px;background:rgba(59,41,20,.55);color:#fff;font:400 26px/1 Manrope,sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);padding-bottom:3px;}
+    .cp-loja-nav.prev{left:10px;}
+    .cp-loja-nav.next{right:10px;}
+    .cp-loja-nav:active{background:rgba(59,41,20,.78);}
+    .cp-loja-cont{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:rgba(59,41,20,.6);color:#fff;font:700 11px/1 Manrope,sans-serif;letter-spacing:.06em;padding:5px 11px;border-radius:999px;backdrop-filter:blur(4px);}
+    .cp-loja-share{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:none;border:none;color:var(--ink2);font:700 13px/1 Manrope,sans-serif;cursor:pointer;padding:8px;}
+    .cp-loja-share:active{color:var(--ouro);}
   `
 
   const cabecalhoPasso=(n,feito,titulo,extra)=>(
@@ -4202,6 +4213,13 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
             <div className="cp-loja-det-foto">
               <img src={lojaSel.foto} alt={lojaSel.nome}/>
               {lojaSel.qtd<=0&&<span className="cp-loja-badge big">Esgotado</span>}
+              {lojaItens.length>1&&(
+                <>
+                  <button className="cp-loja-nav prev" aria-label="Peça anterior" onClick={()=>irPeca(-1)}>‹</button>
+                  <button className="cp-loja-nav next" aria-label="Próxima peça" onClick={()=>irPeca(1)}>›</button>
+                  <span className="cp-loja-cont">{lojaIdx+1} / {lojaItens.length}</span>
+                </>
+              )}
             </div>
             <div className="cp-loja-det-cat">{lojaSel.categoria}</div>
             <div className="cp-loja-det-nome">{lojaSel.nome}</div>
@@ -4213,6 +4231,10 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
                 {lojaSel.qtd<=0?'Avise-me quando chegar':'Reservar no WhatsApp'}
               </a>
             )}
+            <button className="cp-loja-share" onClick={()=>compartilharPeca(lojaSel)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+              Compartilhar
+            </button>
           </div>
         )}
       </FolhaInferior>
