@@ -1,7 +1,8 @@
 'use client'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { PIX, pixConferido } from '../lib/pix.js'
-import { JOIAS, JOIAS_CATEGORIAS } from '../lib/joias-catalogo.js'
+import { JOIAS } from '../lib/joias-catalogo.js'
+const JOIAS_CAT_ORDER=['Anéis','Argolas','Brincos','Ear Cuffs','Colares','Pulseiras','Piercings','Pingentes','Tornozeleiras','Conjuntos']
 
 // ── Proxy de dados ─────────────────────────────────────
 // Imita a fatia da API do Supabase que o app usa, mas roteia todas as
@@ -216,6 +217,28 @@ async function carregarMesa(){
 async function salvarMesa(cfg){
   const {error}=await supabase.from('salon_settings').upsert({key:'mesa',value:JSON.stringify(cfg),updated_at:new Date().toISOString()})
   return !error
+}
+// ── CATÁLOGO DE JOIAS (Marketplace do totem) ───────────
+// Semente no código (pedido Effeá #125); o catálogo real é editável
+// no ADM e guardado no banco (salon_settings key='joias').
+const DEFAULT_JOIAS = { itens: JOIAS }
+async function carregarJoias(){
+  try{
+    const {data}=await supabase.from('salon_settings').select('value').eq('key','joias').single()
+    if(data?.value){ const cfg=JSON.parse(data.value); if(cfg&&Array.isArray(cfg.itens)) return cfg }
+  }catch{}
+  return DEFAULT_JOIAS
+}
+async function salvarJoias(cfg){
+  const {error}=await supabase.from('salon_settings').upsert({key:'joias',value:JSON.stringify(cfg),updated_at:new Date().toISOString()})
+  return !error
+}
+function ordenaJoias(itens){
+  return [...(itens||[])].sort((a,b)=>{
+    const ca=JOIAS_CAT_ORDER.indexOf(a.categoria), cb=JOIAS_CAT_ORDER.indexOf(b.categoria)
+    if(ca!==cb)return (ca<0?99:ca)-(cb<0?99:cb)
+    return (a.nome||'').localeCompare(b.nome||'')
+  })
 }
 // Texto com efeito dourado metálico (usado no hero do portal)
 const GOLD_TEXT={background:'linear-gradient(135deg,#e7c079,#c9992f 45%,#a9781f)',WebkitBackgroundClip:'text',backgroundClip:'text',WebkitTextFillColor:'transparent',color:'#b8860b'}
@@ -1137,6 +1160,7 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
     {id:'funcionamento',label:'Funcionamento',icon:'🕐'},
     {id:'portal',label:'Portal / Conteúdo',icon:'📣'},
     {id:'mesa',label:'Totem / Mesa',icon:'🖥'},
+    {id:'joias',label:'Joias',icon:'💍'},
     {id:'minha_senha',label:'Minha Senha',icon:'🔑'},
   ]
 
@@ -1856,6 +1880,9 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
 
           {tab==='mesa'&&(<div className="au">
             <MesaAdmin toast2={toast2} onMesa={onMesa}/>
+          </div>)}
+          {tab==='joias'&&(<div className="au">
+            <JoiasAdmin toast2={toast2}/>
           </div>)}
 
           {tab==='minha_senha'&&(<div className="au">
@@ -4665,6 +4692,142 @@ function mascaraTel(d){
 }
 const dois=n=>String(n).padStart(2,'0')
 
+// ── ADM: Catálogo de Joias (Marketplace do totem) ──
+function JoiasAdmin({toast2}){
+  const [cfg,setCfg]=useState(DEFAULT_JOIAS)
+  const [carregando,setCarregando]=useState(true)
+  const [upIdx,setUpIdx]=useState(null)
+  const fileRef=useRef(null)
+  const alvoFoto=useRef(null)
+
+  useEffect(()=>{
+    let vivo=true
+    carregarJoias().then(c=>{if(vivo)setCfg(c&&Array.isArray(c.itens)?c:DEFAULT_JOIAS)}).finally(()=>{if(vivo)setCarregando(false)})
+    return()=>{vivo=false}
+  },[])
+
+  const persist=async(next)=>{ setCfg(next); const ok=await salvarJoias(next); if(!ok)toast2('Falha ao salvar.',false); return ok }
+  const setItem=(i,k,v)=>setCfg(c=>{const it=[...(c.itens||[])];it[i]={...it[i],[k]:v};return{...c,itens:it}})
+  const salvarItem=(i,k,v)=>persist({...cfg,itens:(cfg.itens||[]).map((it,idx)=>idx===i?{...it,[k]:v}:it)})
+
+  function redimensiona(file){
+    return new Promise((resolve,reject)=>{
+      const r=new FileReader()
+      r.onerror=()=>reject(new Error('read'))
+      r.onload=()=>{
+        const img=new Image()
+        img.onerror=()=>reject(new Error('img'))
+        img.onload=()=>{
+          const maxW=1100
+          const escala=Math.min(1,maxW/img.width)
+          const w=Math.round(img.width*escala),h=Math.round(img.height*escala)
+          const c=document.createElement('canvas');c.width=w;c.height=h
+          c.getContext('2d').drawImage(img,0,0,w,h)
+          resolve(c.toDataURL('image/jpeg',0.88))
+        }
+        img.src=r.result
+      }
+      r.readAsDataURL(file)
+    })
+  }
+
+  function escolherFoto(i){ alvoFoto.current=i; fileRef.current&&fileRef.current.click() }
+  async function addFotoItem(e){
+    const i=alvoFoto.current; const f=e.target.files&&e.target.files[0]; e.target.value=''
+    if(f==null||i==null)return
+    setUpIdx(i)
+    try{
+      const dataUrl=await redimensiona(f)
+      const res=await fetch('/api/mesa-upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dataUrl})})
+      const json=await res.json()
+      if(!json.ok){toast2(json.erro||'Falha ao enviar a foto.',false);setUpIdx(null);return}
+      const antigo=(cfg.itens||[])[i]
+      const it=(cfg.itens||[]).map((x,idx)=>idx===i?{...x,foto:json.url,fotoPath:json.path}:x)
+      const ok=await persist({...cfg,itens:it})
+      if(antigo&&antigo.fotoPath){ fetch('/api/mesa-upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',path:antigo.fotoPath})}).catch(()=>{}) }
+      toast2(ok?'Foto atualizada!':'Foto enviada, mas falhou ao salvar.',ok)
+    }catch(err){toast2('Não consegui processar a imagem.',false)}
+    setUpIdx(null)
+  }
+
+  function addPeca(){
+    const nova={slug:'nova-'+Math.random().toString(36).slice(2,8),nome:'Nova peça',categoria:'Anéis',preco:0,foto:'',qtd:1,ativo:true,descricao:''}
+    persist({...cfg,itens:[nova,...(cfg.itens||[])]})
+    toast2('Peça adicionada — preencha os dados.',true)
+  }
+  async function removePeca(i){
+    const it=(cfg.itens||[])[i]
+    if(typeof window!=='undefined'&&!window.confirm(`Remover "${it?.nome||'esta peça'}" do catálogo?`))return
+    await persist({...cfg,itens:(cfg.itens||[]).filter((_,idx)=>idx!==i)})
+    if(it&&it.fotoPath){ fetch('/api/mesa-upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',path:it.fotoPath})}).catch(()=>{}) }
+    toast2('Peça removida.',true)
+  }
+
+  const ta={width:'100%',minHeight:60,padding:'10px 12px',background:T.surfaceLow,border:'1px solid transparent',borderRadius:10,fontFamily:'Manrope,sans-serif',fontSize:13,color:T.onSurface,outline:'none',boxSizing:'border-box',resize:'vertical',lineHeight:1.5}
+  const stepBtn={width:30,height:30,borderRadius:8,border:`1px solid ${T.surfaceHigh}`,background:T.surfaceLow,color:T.onSurface,fontSize:16,cursor:'pointer',lineHeight:1,flexShrink:0}
+
+  if(carregando)return <div style={{padding:40,textAlign:'center',color:T.onSurfaceLow,fontSize:13}}>Carregando catálogo…</div>
+
+  const itens=cfg.itens||[]
+  const ativos=itens.filter(j=>j.ativo!==false).length
+  const esgotados=itens.filter(j=>(j.qtd||0)<=0).length
+
+  return(
+    <div style={{maxWidth:820}}>
+      <div className="card">
+        <div className="card-hd"><span className="ch">Catálogo de Joias</span><span style={{fontSize:11,color:T.onSurfaceLow}}>{ativos} ativas · {esgotados} esgotadas · {itens.length} no total</span></div>
+        <div style={{padding:'0 22px 20px'}}>
+          <div style={{fontSize:13,color:T.onSurfaceLow,lineHeight:1.6,marginBottom:14}}>
+            Edite preço, quantidade, foto e descrição de cada peça. Quando a <b>quantidade chega a 0</b>, a peça aparece como <b>Esgotado</b> no totem. Desligue <b>Ativa</b> para escondê-la. Para ligar/desligar o Marketplace inteiro, use a aba <b style={{color:T.primary}}>Totem / Mesa</b>. As alterações aparecem no totem em poucos minutos.
+          </div>
+          <button onClick={addPeca} className="btn btn-primary" style={{padding:'11px 18px',fontSize:13}}>＋ Adicionar peça</button>
+        </div>
+      </div>
+
+      {itens.map((it,i)=>(
+        <div className="card" key={it.slug||i} style={{opacity:it.ativo===false?.6:1}}>
+          <div style={{padding:16,display:'flex',gap:14,alignItems:'flex-start',flexWrap:'wrap'}}>
+            <div style={{position:'relative',width:92,height:92,flexShrink:0,borderRadius:12,overflow:'hidden',background:T.surfaceLow}}>
+              {it.foto?<img src={it.foto} alt="" style={{width:'100%',height:'100%',objectFit:'cover',display:'block'}}/>:<div style={{display:'grid',placeItems:'center',height:'100%',color:T.onSurfaceLow,fontSize:24}}>💍</div>}
+              <button onClick={()=>escolherFoto(i)} disabled={upIdx===i} style={{position:'absolute',bottom:0,left:0,right:0,border:'none',background:'rgba(0,0,0,.55)',color:'#fff',fontSize:11,padding:'5px 0',cursor:upIdx===i?'wait':'pointer'}}>{upIdx===i?'Enviando…':'Trocar foto'}</button>
+              {(it.qtd||0)<=0&&<div style={{position:'absolute',top:4,left:4,background:'rgba(59,41,20,.85)',color:'#fff',fontSize:9,fontWeight:800,letterSpacing:'.08em',padding:'3px 6px',borderRadius:6}}>ESGOTADO</div>}
+            </div>
+            <div style={{flex:1,minWidth:230,display:'flex',flexDirection:'column',gap:8}}>
+              <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                <input className="inp" style={{flex:2,minWidth:150}} value={it.nome||''} onChange={e=>setItem(i,'nome',e.target.value)} onBlur={()=>persist(cfg)} placeholder="Nome da peça"/>
+                <select className="inp" style={{flex:1,minWidth:120}} value={it.categoria||'Anéis'} onChange={e=>salvarItem(i,'categoria',e.target.value)}>
+                  {JOIAS_CAT_ORDER.map(c=><option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+                <div style={{display:'flex',alignItems:'center',gap:6}}>
+                  <span style={{fontSize:12,color:T.onSurfaceLow}}>R$</span>
+                  <input className="inp" type="number" step="0.01" style={{width:94}} value={it.preco??''} onChange={e=>setItem(i,'preco',parseFloat(e.target.value)||0)} onBlur={()=>persist(cfg)} placeholder="0,00"/>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:6}}>
+                  <span style={{fontSize:12,color:T.onSurfaceLow}}>Qtd</span>
+                  <button onClick={()=>salvarItem(i,'qtd',Math.max(0,(it.qtd||0)-1))} style={stepBtn}>−</button>
+                  <input className="inp" type="number" style={{width:54,textAlign:'center'}} value={it.qtd??0} onChange={e=>setItem(i,'qtd',Math.max(0,parseInt(e.target.value)||0))} onBlur={()=>persist(cfg)}/>
+                  <button onClick={()=>salvarItem(i,'qtd',(it.qtd||0)+1)} style={stepBtn}>＋</button>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:8,marginLeft:'auto'}}>
+                  <span style={{fontSize:12,color:T.onSurfaceLow}}>Ativa</span>
+                  <div onClick={()=>salvarItem(i,'ativo',!(it.ativo!==false))} style={{width:44,height:24,borderRadius:12,cursor:'pointer',background:(it.ativo!==false)?T.primary:T.surfaceHigh,position:'relative',flexShrink:0}}>
+                    <div style={{position:'absolute',top:3,left:(it.ativo!==false)?23:3,width:18,height:18,borderRadius:'50%',background:'#fff',transition:'left .2s',boxShadow:'0 1px 4px rgba(0,0,0,.2)'}}/>
+                  </div>
+                  <button onClick={()=>removePeca(i)} title="Remover" style={{border:'none',background:'none',color:T.danger,cursor:'pointer',fontSize:16,padding:4,flexShrink:0}}>✕</button>
+                </div>
+              </div>
+              <textarea style={ta} value={it.descricao||''} onChange={e=>setItem(i,'descricao',e.target.value)} onBlur={()=>persist(cfg)} placeholder="Descrição da peça"/>
+            </div>
+          </div>
+        </div>
+      ))}
+      <input ref={fileRef} type="file" accept="image/*" onChange={addFotoItem} style={{display:'none'}}/>
+    </div>
+  )
+}
+
 function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   const [cfg,setCfg]=useState(DEFAULT_MESA)
   const [view,setView]=useState('display')   // display | id | cliente
@@ -4681,7 +4844,10 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   // Marketplace de Joias (vitrine de semijoias — catálogo estático)
   const [joiaCat,setJoiaCat]=useState('Todas')
   const [joia,setJoia]=useState({i:0,prev:null,n:0})
-  const joiasFiltradas=useMemo(()=>joiaCat==='Todas'?JOIAS:JOIAS.filter(j=>j.categoria===joiaCat),[joiaCat])
+  const [joiasCfg,setJoiasCfg]=useState(DEFAULT_JOIAS)
+  const joiasAtivas=useMemo(()=>ordenaJoias((joiasCfg.itens||[]).filter(j=>j&&j.ativo!==false)),[joiasCfg])
+  const JOIAS_CATEGORIAS=useMemo(()=>['Todas',...JOIAS_CAT_ORDER.filter(c=>joiasAtivas.some(j=>j.categoria===c))],[joiasAtivas])
+  const joiasFiltradas=useMemo(()=>joiaCat==='Todas'?joiasAtivas:joiasAtivas.filter(j=>j.categoria===joiaCat),[joiaCat,joiasAtivas])
   const stripRef=useRef(null)
   const toque=useRef(null)
   useBrilhoVidro()
@@ -4696,6 +4862,15 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     const load=()=>carregarMesa().then(c=>{if(vivo)setCfg(c)})
     load()
     const t=setInterval(load,5*60*1000) // atualiza o conteúdo a cada 5 min
+    return()=>{vivo=false;clearInterval(t)}
+  },[])
+
+  // Catálogo de joias (banco) — recarrega a cada 5 min para refletir o ADM
+  useEffect(()=>{
+    let vivo=true
+    const load=()=>carregarJoias().then(c=>{if(vivo)setJoiasCfg(c)})
+    load()
+    const t=setInterval(load,5*60*1000)
     return()=>{vivo=false;clearInterval(t)}
   },[])
 
@@ -5144,6 +5319,9 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     .tt-jo-img.tt-jo-out{z-index:1;animation:tt-foto-out .7s var(--saida) both;}
     @keyframes tt-foto-out{from{opacity:1}to{opacity:0}}
     .tt-jo-stage .tt-nav{width:64px;height:64px;margin-top:-32px;z-index:4;}
+    .tt-jo-esgotado{position:absolute;top:16px;left:16px;z-index:6;background:rgba(59,41,20,.82);color:#fff;font:800 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;letter-spacing:.14em;text-transform:uppercase;padding:9px 14px;border-radius:999px;backdrop-filter:blur(4px);}
+    .tt-thumb.esg{opacity:.4;}
+    .tt-thumb.esg::before{content:'✕';position:absolute;inset:0;z-index:2;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;text-shadow:0 1px 3px rgba(0,0,0,.5);}
     .tt-jo-prog{position:absolute;left:18px;right:18px;bottom:16px;height:4px;border-radius:3px;background:rgba(255,255,255,.55);overflow:hidden;z-index:4;}
     .tt-jo-prog i{display:block;height:100%;background:var(--ouro);transform-origin:left center;animation:tt-prog linear both;}
     /* COLUNA DIREITA — detalhes + miniaturas + ações */
@@ -5290,7 +5468,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   }
 
   // ── Marketplace de Joias (vitrine de semijoias) ──
-  if(view==='joias'&&cfg.joiasAtivo!==false){
+  if(view==='joias'&&cfg.joiasAtivo!==false&&joiasAtivas.length>0){
     const jc=joiasFiltradas
     const nJ=jc.length
     const jCur=nJ?((joia.i%nJ)+nJ)%nJ:0
@@ -5324,6 +5502,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
               {jPrev&&<img key={'pv'+joia.n} className="tt-jo-img tt-jo-out" src={jPrev.foto} alt="" draggable={false}
                 onAnimationEnd={()=>setJoia(s=>s.prev==null?s:{...s,prev:null})}/>}
               <img key={'cur'+item.slug} className="tt-jo-img" src={item.foto} alt={item.nome} draggable={false}/>
+              {item.qtd<=0&&<div className="tt-jo-esgotado">Esgotado</div>}
               {nJ>1&&<>
                 <button className="tt-nav esq vidro vidro-claro" onClick={()=>irJoia(-1)} aria-label="Anterior"><TtIco.seta esq/></button>
                 <button className="tt-nav dir vidro vidro-claro" onClick={()=>irJoia(1)} aria-label="Próxima"><TtIco.seta/></button>
@@ -5340,7 +5519,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
               <div className="tt-jo-det" key={'dt'+item.slug}>
                 <div className="tt-jo-tag">{item.categoria}</div>
                 <h2 className="tt-jo-nome">{item.nome}</h2>
-                <div className="tt-jo-preco">{item.precoLabel}</div>
+                <div className="tt-jo-preco">{fmtCurrency(item.preco)}</div>
                 <p className="tt-jo-desc">{item.descricao}</p>
                 <div className="tt-jo-selo"><TtIco.selo/> Folheada a ouro · processo antialérgico</div>
               </div>
@@ -5348,7 +5527,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
             <div className="tt-jo-thumbs">
               <div className="tt-thumbstrip" ref={stripRef}>
                 {jc.map((j,i)=>(
-                  <button key={j.slug} className={'tt-thumb'+(i===jCur?' on':'')} onClick={()=>joiaEm(i)} aria-label={j.nome}>
+                  <button key={j.slug} className={'tt-thumb'+(i===jCur?' on':'')+(j.qtd<=0?' esg':'')} onClick={()=>joiaEm(i)} aria-label={j.nome}>
                     <img src={j.foto} alt="" draggable={false}/>
                   </button>
                 ))}
@@ -5497,7 +5676,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
           <span className="ic"><TtIco.qr/></span>
           <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
         </button>
-        {cfg.joiasAtivo!==false&&(
+        {cfg.joiasAtivo!==false&&joiasAtivas.length>0&&(
         <button className="tt-joiasbtn tt-in" style={{'--d':'.46s'}} onClick={abrirJoias}>
           <span className="ic"><TtIco.joia/></span>
           <span><b>Morgane Joias</b><small>Vitrine de semijoias</small></span>
