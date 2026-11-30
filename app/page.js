@@ -178,6 +178,7 @@ async function salvarPortal(cfg){
 // Storage (bucket 'mesa') — aqui guardamos só as URLs.
 const DEFAULT_MESA = {
   intervalo: 7,          // segundos por slide
+  joiasAtivo: true,      // mostra a vitrine Morgane Joias no totem
   cta: {
     titulo: 'Agende seu horário',
     texto: 'Toque para escolher data, serviço e profissional',
@@ -4511,6 +4512,23 @@ function MesaAdmin({toast2,onMesa}){
 
   return(
     <div style={{maxWidth:680}}>
+      {/* MARKETPLACE DE JOIAS */}
+      <div className="card">
+        <div className="card-hd"><span className="ch">Marketplace de Joias</span></div>
+        <div style={{padding:'0 22px 20px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:14}}>
+            <div style={{flex:1}}>
+              <div style={{fontSize:14,fontWeight:700,color:T.onSurface}}>Mostrar a vitrine de joias no totem</div>
+              <div style={{fontSize:12,color:T.onSurfaceLow,lineHeight:1.5,marginTop:3}}>Quando ligado, aparece o botão <b style={{color:T.primary}}>Morgane Joias</b> no totem e a cliente navega o carrossel de semijoias. Desligado, o botão some e nada muda na vitrine de unhas.</div>
+            </div>
+            <div onClick={async()=>{const n={...cfg,joiasAtivo:!(cfg.joiasAtivo!==false)};const ok=await persist(n);toast2(ok?(n.joiasAtivo?'Marketplace de Joias ativado no totem.':'Marketplace de Joias desativado.'):'Falha ao salvar.',ok)}}
+              style={{width:52,height:28,borderRadius:14,cursor:'pointer',background:(cfg.joiasAtivo!==false)?T.primary:T.surfaceHigh,position:'relative',flexShrink:0,transition:'background .2s'}}>
+              <div style={{position:'absolute',top:3,left:(cfg.joiasAtivo!==false)?27:3,width:22,height:22,borderRadius:'50%',background:'#fff',transition:'left .2s',boxShadow:'0 1px 4px rgba(0,0,0,.2)'}}/>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* ACESSO DO TOTEM */}
       <div className="card">
         <div className="card-hd"><span className="ch">Acesso do totem</span></div>
@@ -5123,13 +5141,24 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     .tt-jo-tag{font:800 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;letter-spacing:.34em;text-transform:uppercase;color:var(--ouro-txt);}
     .tt-jo-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(30px,min(3.6vw,6.4vh),54px);line-height:1.05;color:var(--marrom);margin:.26em 0 .14em;}
     .tt-jo-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(26px,min(3vw,5vh),44px);background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.5em;}
-    .tt-jo-desc{font:400 clamp(14px,1.2vw,18px)/1.55 'Manrope',sans-serif;color:var(--ink2);margin:0 0 1.1em;max-width:52ch;display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden;}
+    .tt-jo-desc{font:400 clamp(15px,1.4vw,21px)/1.55 'Manrope',sans-serif;color:var(--ink2);margin:0 0 1.1em;max-width:52ch;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden;}
     .tt-jo-selo{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;color:var(--ouro-txt);font:700 clamp(12px,1.05vw,14px)/1 'Manrope',sans-serif;background:#fffdf9;border:1px solid var(--linha);border-radius:999px;padding:9px 16px;}
     .tt-jo-selo svg{color:var(--ouro);}
     .tt-jo-thumbs{display:flex;align-items:center;min-width:0;margin-top:auto;padding-top:clamp(12px,2vh,20px);}
     .tt-jo-thumbs .tt-thumbstrip{justify-content:flex-start;}
     .tt-joias .tt-acoes{display:flex;gap:clamp(10px,1.4vw,16px);margin-top:clamp(12px,1.8vh,18px);}
-    .tt-joias .tt-acoes .tt-cta{flex:1;min-width:0;}
+    /* botão Voltar no rodapé esquerdo do tablet */
+    .tt-joias .tt-back{top:auto;bottom:max(16px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));}
+    /* CTAs menores nesta tela */
+    .tt-joias .tt-acoes .tt-cta{flex:1;min-width:0;min-height:0;padding:clamp(9px,1.3vh,13px) clamp(12px,1.3vw,16px);border-radius:clamp(16px,2vw,22px);gap:clamp(9px,1.2vw,14px);}
+    .tt-joias .tt-acoes .tt-cta-ic{width:clamp(36px,4.6vh,46px);}
+    .tt-joias .tt-acoes .tt-cta-t1{font-size:clamp(15px,1.5vw,19px);letter-spacing:.04em;}
+    .tt-joias .tt-acoes .tt-cta-t2{font-size:clamp(11px,.95vw,13px);}
+    .tt-joias .tt-acoes .tt-cta-go{width:clamp(38px,4.8vh,48px);}
+    .tt-joias .tt-acoes .tt-pixbtn{padding:0 clamp(14px,1.6vw,20px) 0 clamp(8px,.9vw,12px);}
+    .tt-joias .tt-acoes .tt-pixbtn .ic{width:clamp(34px,4.4vh,44px);}
+    .tt-joias .tt-acoes .tt-pixbtn b{font-size:clamp(13px,1.2vw,16px);}
+    .tt-joias .tt-acoes .tt-pixbtn small{font-size:clamp(10.5px,.9vw,12px);}
     @media (orientation:portrait){
       .tt-joias{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1.15fr) auto;grid-template-areas:"head" "cats" "stage" "side";}
       .tt-jo-cats{justify-content:center;}
@@ -5241,7 +5270,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   }
 
   // ── Marketplace de Joias (vitrine de semijoias) ──
-  if(view==='joias'){
+  if(view==='joias'&&cfg.joiasAtivo!==false){
     const jc=joiasFiltradas
     const nJ=jc.length
     const jCur=nJ?((joia.i%nJ)+nJ)%nJ:0
@@ -5448,11 +5477,13 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
           <span className="ic"><TtIco.qr/></span>
           <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
         </button>
+        {cfg.joiasAtivo!==false&&(
         <button className="tt-joiasbtn tt-in" style={{'--d':'.46s'}} onClick={abrirJoias}>
           <span className="ic"><TtIco.joia/></span>
           <span><b>Morgane Joias</b><small>Vitrine de semijoias</small></span>
           <span className="tt-joiasbtn-go vidro vidro-claro"><TtIco.seta/></span>
         </button>
+        )}
         </div>
       </div>
     </>
