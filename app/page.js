@@ -4749,6 +4749,17 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[view,joia.n,joiaCat])
 
+  // Miniaturas de joias acompanham o carrossel (rolagem contínua)
+  useEffect(()=>{
+    if(view!=='joias')return
+    const el=stripRef.current; if(!el)return
+    const n=joiasFiltradas.length; if(!n)return
+    const idx=((joia.i%n)+n)%n
+    const th=el.children[idx]; if(!th)return
+    el.scrollTo({left:Math.max(0,th.offsetLeft-(el.clientWidth-th.offsetWidth)/2),behavior:'smooth'})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[joia.n,view,joiaCat,joiasFiltradas.length])
+
   // Se a cliente parar no meio do agendamento, volta ao totem sozinho
   // (a vitrine de joias fica rodando: não volta sozinha)
   useEffect(()=>{
@@ -5115,12 +5126,12 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
       grid-template-rows:auto minmax(0,1fr);
       grid-template-areas:"head cats" "stage side";
       column-gap:clamp(20px,2.8vw,44px);row-gap:clamp(10px,1.8vh,20px);}
-    .tt-jo-head{grid-area:head;align-self:center;}
-    .tt-jo-head .tt-brand-eyebrow{display:block;text-align:left;}
+    .tt-jo-head{grid-area:head;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;}
+    .tt-jo-head .tt-brand-eyebrow{display:block;text-align:center;}
     .tt-jo-title{font-family:'Noto Serif',serif;font-weight:600;font-size:clamp(30px,min(3.8vw,7vh),56px);line-height:.98;letter-spacing:.06em;text-transform:uppercase;color:var(--marrom);margin-top:.18em;}
     .tt-jo-title span{background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
-    .tt-jo-cats{grid-area:cats;display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end;align-content:center;align-items:center;}
-    .tt-jo-cat{border:1px solid var(--linha-forte);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:9px 18px;font:700 clamp(12px,1.05vw,14px)/1 'Manrope',sans-serif;cursor:pointer;transition:.25s;white-space:nowrap;}
+    .tt-jo-cats{grid-area:cats;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-content:center;align-items:center;}
+    .tt-jo-cat{border:1px solid var(--linha-forte);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:11px 22px;font:700 clamp(13px,1.2vw,16px)/1 'Manrope',sans-serif;cursor:pointer;transition:.25s;white-space:nowrap;}
     .tt-jo-cat.on{background:var(--dourado);color:#fff;border-color:transparent;box-shadow:0 6px 16px -6px rgba(184,134,47,.6);}
     /* FOTO GRANDE — o produto em destaque */
     .tt-jo-stage{grid-area:stage;position:relative;min-height:0;border-radius:clamp(22px,2.6vw,34px);overflow:hidden;background:#f1e7d8;
@@ -5149,6 +5160,10 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     .tt-joias .tt-acoes{display:flex;gap:clamp(10px,1.4vw,16px);margin-top:clamp(12px,1.8vh,18px);}
     /* botão Voltar no rodapé esquerdo do tablet */
     .tt-joias .tt-back{top:auto;bottom:max(16px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));}
+    /* foto ~5% menor para o botão Voltar não sobrepor */
+    .tt-joias .tt-jo-stage{margin-bottom:clamp(50px,7vh,72px);}
+    /* miniaturas ~5% maiores */
+    .tt-joias .tt-thumb{width:clamp(60px,6.1vw,82px);}
     /* CTAs menores nesta tela */
     .tt-joias .tt-acoes .tt-cta{flex:1;min-width:0;min-height:0;padding:clamp(9px,1.3vh,13px) clamp(12px,1.3vw,16px);border-radius:clamp(16px,2vw,22px);gap:clamp(9px,1.2vw,14px);}
     .tt-joias .tt-acoes .tt-cta-ic{width:clamp(36px,4.6vh,46px);}
