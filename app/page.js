@@ -221,7 +221,7 @@ async function salvarMesa(cfg){
 // ── CATÁLOGO DE JOIAS (Marketplace do totem) ───────────
 // Semente no código (pedido Effeá #125); o catálogo real é editável
 // no ADM e guardado no banco (salon_settings key='joias').
-const DEFAULT_JOIAS = { itens: JOIAS }
+const DEFAULT_JOIAS = { itens: JOIAS, whatsapp:'' }
 async function carregarJoias(){
   try{
     const {data}=await supabase.from('salon_settings').select('value').eq('key','joias').single()
@@ -3358,6 +3358,11 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
   const [sending,setSending]=useState(false)
   const [showConfirm,setShowConfirm]=useState(false)
   const [fotoPopup,setFotoPopup]=useState(null)
+  // Loja (Marketplace de Joias na visão da cliente)
+  const [portalJoias,setPortalJoias]=useState(DEFAULT_JOIAS)
+  const [lojaCat,setLojaCat]=useState('Todas')
+  const [lojaSel,setLojaSel]=useState(null)
+  useEffect(()=>{ let v=true; const L=()=>carregarJoias().then(c=>{if(v)setPortalJoias(c&&Array.isArray(c.itens)?c:DEFAULT_JOIAS)}); L(); const t=setInterval(L,5*60*1000); return()=>{v=false;clearInterval(t)} },[])
   const [sucesso,setSucesso]=useState(false)
   const [rolou,setRolou]=useState(false)
   useBrilhoVidro()
@@ -3550,7 +3555,12 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
   if(fotoPopup)ultimaFotoRef.current=fotoPopup
   const pronto=!!(selProf&&selSrv&&selDmy&&selTime)
   const primeiroNome=(cliente.full_name||'').split(' ')[0]
-  const TABS=[{id:'agendar',l:'Agendar'},{id:'historico',l:'Reservas'},{id:'sobre',l:'Sobre'}]
+  const TABS=[{id:'agendar',l:'Agendar'},{id:'historico',l:'Reservas'},{id:'loja',l:'Loja'},{id:'sobre',l:'Sobre'}]
+  const lojaAtivasOrd=ordenaJoias((portalJoias.itens||[]).filter(j=>j&&j.ativo!==false))
+  const LOJA_CATS=['Todas',...JOIAS_CAT_ORDER.filter(c=>lojaAtivasOrd.some(j=>j.categoria===c))]
+  const lojaItens=lojaCat==='Todas'?lojaAtivasOrd:lojaAtivasOrd.filter(j=>j.categoria===lojaCat)
+  const waDig=(portalJoias.whatsapp||'').replace(/\D/g,'')
+  const waLojaLink=waDig.length>=10?(j)=>`https://wa.me/55${waDig}?text=${encodeURIComponent('Oi Morgane! Tenho interesse na peça '+j.nome+' ('+fmtCurrency(j.preco)+'). Está disponível?')}`:null
   const iTab=Math.max(0,TABS.findIndex(t=>t.id===tab))
   // a gota de vidro estica a cada troca de aba (alterna o nome da animação para ela tocar de novo)
   if(gota.current.ultimo!==iTab){gota.current.ultimo=iTab;gota.current.n++}
@@ -3778,6 +3788,34 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
     @media (prefers-reduced-transparency:reduce){
       .cp-hdr::before,.cp-cta-in,.cp-folha,.cp-ok,.cp-quem,.cp-sair{background:#fffdf9!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;}
     }
+    /* ── LOJA (Marketplace de Joias) ── */
+    .cp-loja{padding-bottom:20px;}
+    .cp-loja-cats{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;}
+    .cp-loja-cats::-webkit-scrollbar{display:none;}
+    .cp-loja-cat{flex:0 0 auto;border:1px solid var(--hair);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:9px 16px;font:700 13px/1 Manrope,sans-serif;cursor:pointer;white-space:nowrap;}
+    .cp-loja-cat.on{background:linear-gradient(135deg,#d9b46e,#b8862f);color:#fff;border-color:transparent;box-shadow:0 6px 16px -6px rgba(184,134,47,.55);}
+    .cp-loja-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;}
+    .cp-loja-card{display:flex;flex-direction:column;text-align:left;border:1px solid var(--hair);background:#fff;border-radius:16px;overflow:hidden;cursor:pointer;padding:0;box-shadow:0 10px 24px -16px rgba(120,80,30,.4);transition:transform .2s;}
+    .cp-loja-card:active{transform:scale(.98);}
+    .cp-loja-foto{position:relative;aspect-ratio:1;background:#f1e7d8;overflow:hidden;}
+    .cp-loja-foto img{width:100%;height:100%;object-fit:cover;display:block;}
+    .cp-loja-card.esg .cp-loja-foto img{filter:grayscale(.5) opacity(.72);}
+    .cp-loja-badge{position:absolute;top:8px;left:8px;background:rgba(59,41,20,.82);color:#fff;font:800 10px/1 Manrope,sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:5px 9px;border-radius:999px;}
+    .cp-loja-badge.big{top:12px;left:12px;font-size:12px;padding:7px 12px;}
+    .cp-loja-info{padding:10px 12px 13px;}
+    .cp-loja-cat2{font:800 9.5px/1 Manrope,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--ouro);}
+    .cp-loja-nome{font-family:'Noto Serif',serif;font-weight:600;font-size:15px;color:#3b2914;margin:5px 0 4px;line-height:1.2;}
+    .cp-loja-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:16px;background:linear-gradient(135deg,#d9b46e,#b8862f);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+    .cp-loja-vazio{text-align:center;color:var(--ink2);padding:44px 10px;font-size:14px;}
+    .cp-loja-det{text-align:center;}
+    .cp-loja-det-foto{position:relative;width:100%;aspect-ratio:1;border-radius:18px;overflow:hidden;background:#f1e7d8;margin-bottom:14px;}
+    .cp-loja-det-foto img{width:100%;height:100%;object-fit:cover;display:block;}
+    .cp-loja-det-cat{font:800 10px/1 Manrope,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--ouro);}
+    .cp-loja-det-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:24px;color:#3b2914;margin:6px 0 4px;}
+    .cp-loja-det-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:22px;background:linear-gradient(135deg,#d9b46e,#b8862f);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:12px;}
+    .cp-loja-det-desc{font:400 14.5px/1.6 Manrope,sans-serif;color:var(--ink2);margin:0 auto 14px;max-width:40ch;}
+    .cp-loja-det-selo{display:inline-flex;align-items:center;gap:6px;color:var(--ouro);font:700 12px/1 Manrope,sans-serif;background:#fffdf9;border:1px solid var(--hair);border-radius:999px;padding:8px 14px;}
+    .cp-loja-wa{display:block;margin-top:16px;text-align:center;text-decoration:none;background:#25D366;color:#fff;font:800 15px/1 Manrope,sans-serif;padding:15px;border-radius:14px;box-shadow:0 10px 24px -10px rgba(37,211,102,.6);}
   `
 
   const cabecalhoPasso=(n,feito,titulo,extra)=>(
@@ -3825,8 +3863,8 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
 
       <main className={`cp-main${pronto&&tab==='agendar'?' com-cta':''}`}>
         {/* ABAS */}
-        <div className="cp-seg" role="tablist" ref={segRef}>
-          <span className={'cp-seg-pilula vidro vidro-claro'+(gota.current.n?' gota'+(gota.current.n%2):'')} style={{transform:`translateX(${iTab*100}%)`}}/>
+        <div className="cp-seg" role="tablist" ref={segRef} style={{gridTemplateColumns:`repeat(${TABS.length},1fr)`}}>
+          <span className={'cp-seg-pilula vidro vidro-claro'+(gota.current.n?' gota'+(gota.current.n%2):'')} style={{transform:`translateX(${iTab*100}%)`,width:`calc((100% - 8px) / ${TABS.length})`}}/>
           {TABS.map(t=>(
             <button key={t.id} role="tab" aria-selected={tab===t.id} className={tab===t.id?'on':''} onClick={()=>trocarTab(t.id)}>
               {t.l}{t.id==='historico'&&proximas.length>0&&<span className="cp-bolinha">{proximas.length}</span>}
@@ -4083,6 +4121,36 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
             </div>
           </div>
         )}
+
+        {/* ── ABA LOJA (Marketplace de Joias) ── */}
+        {tab==='loja'&&(
+          <section className="cp-loja">
+            <div className="cp-loja-cats">
+              {LOJA_CATS.map(c=>(
+                <button key={c} className={'cp-loja-cat'+(c===lojaCat?' on':'')} onClick={()=>setLojaCat(c)}>{c}</button>
+              ))}
+            </div>
+            {lojaItens.length===0?(
+              <div className="cp-loja-vazio">Nenhuma peça por aqui ainda. Em breve! 💍</div>
+            ):(
+              <div className="cp-loja-grid">
+                {lojaItens.map(j=>(
+                  <button key={j.slug} className={'cp-loja-card'+(j.qtd<=0?' esg':'')} onClick={()=>setLojaSel(j)}>
+                    <div className="cp-loja-foto">
+                      <img src={j.foto} alt={j.nome} loading="lazy"/>
+                      {j.qtd<=0&&<span className="cp-loja-badge">Esgotado</span>}
+                    </div>
+                    <div className="cp-loja-info">
+                      <div className="cp-loja-cat2">{j.categoria}</div>
+                      <div className="cp-loja-nome">{j.nome}</div>
+                      <div className="cp-loja-preco">{fmtCurrency(j.preco)}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {/* BARRA FLUTUANTE — aparece quando o agendamento está completo */}
@@ -4124,6 +4192,28 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
       <FolhaInferior aberta={!!fotoPopup} onFechar={()=>setFotoPopup(null)} titulo="Minha referência">
         <div style={{fontFamily:'Noto Serif,serif',fontSize:19,fontWeight:600,marginBottom:14}}>Minha referência</div>
         {(fotoPopup||ultimaFotoRef.current)&&<img src={fotoPopup||ultimaFotoRef.current} alt="Referência" style={{width:'100%',maxHeight:'62dvh',objectFit:'contain',display:'block',borderRadius:18,background:'#f6f1e8'}}/>}
+      </FolhaInferior>
+
+      {/* DETALHE DA PEÇA (Loja) */}
+      <FolhaInferior aberta={!!lojaSel} onFechar={()=>setLojaSel(null)} titulo={lojaSel?.nome||'Peça'}>
+        {lojaSel&&(
+          <div className="cp-loja-det">
+            <div className="cp-loja-det-foto">
+              <img src={lojaSel.foto} alt={lojaSel.nome}/>
+              {lojaSel.qtd<=0&&<span className="cp-loja-badge big">Esgotado</span>}
+            </div>
+            <div className="cp-loja-det-cat">{lojaSel.categoria}</div>
+            <div className="cp-loja-det-nome">{lojaSel.nome}</div>
+            <div className="cp-loja-det-preco">{fmtCurrency(lojaSel.preco)}</div>
+            <p className="cp-loja-det-desc">{lojaSel.descricao}</p>
+            <div className="cp-loja-det-selo">✦ Folheada a ouro · processo antialérgico</div>
+            {waLojaLink&&(
+              <a className="cp-loja-wa" href={waLojaLink(lojaSel)} target="_blank" rel="noreferrer">
+                {lojaSel.qtd<=0?'Avise-me quando chegar':'Reservar no WhatsApp'}
+              </a>
+            )}
+          </div>
+        )}
       </FolhaInferior>
 
       {/* SUCESSO */}
@@ -4778,9 +4868,11 @@ function JoiasAdmin({toast2}){
         <div className="card-hd"><span className="ch">Catálogo de Joias</span><span style={{fontSize:11,color:T.onSurfaceLow}}>{ativos} ativas · {esgotados} esgotadas · {itens.length} no total</span></div>
         <div style={{padding:'0 22px 20px'}}>
           <div style={{fontSize:13,color:T.onSurfaceLow,lineHeight:1.6,marginBottom:14}}>
-            Edite preço, quantidade, foto e descrição de cada peça. Quando a <b>quantidade chega a 0</b>, a peça aparece como <b>Esgotado</b> no totem. Desligue <b>Ativa</b> para escondê-la. Para ligar/desligar o Marketplace inteiro, use a aba <b style={{color:T.primary}}>Totem / Mesa</b>. As alterações aparecem no totem em poucos minutos.
+            Edite preço, quantidade, foto e descrição de cada peça. Quando a <b>quantidade chega a 0</b>, a peça aparece como <b>Esgotado</b>. Desligue <b>Ativa</b> para escondê-la. Para ligar/desligar o Marketplace do totem, use a aba <b style={{color:T.primary}}>Totem / Mesa</b>. O catálogo aparece também na <b>Loja</b> do app da cliente. As alterações aparecem em poucos minutos.
           </div>
-          <button onClick={addPeca} className="btn btn-primary" style={{padding:'11px 18px',fontSize:13}}>＋ Adicionar peça</button>
+          <label className="lbl">WhatsApp da loja <span style={{color:T.onSurfaceLow,fontWeight:400}}>(para a cliente reservar pelo app — deixe em branco para não mostrar o botão)</span></label>
+          <input className="inp" value={cfg.whatsapp||''} onChange={e=>setCfg(c=>({...c,whatsapp:e.target.value}))} onBlur={()=>persist(cfg)} placeholder="(41) 99999-0000"/>
+          <button onClick={addPeca} className="btn btn-primary" style={{padding:'11px 18px',fontSize:13,marginTop:14}}>＋ Adicionar peça</button>
         </div>
       </div>
 
@@ -5533,15 +5625,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
                 ))}
               </div>
             </div>
-            <div className="tt-acoes">
-              <button className="tt-cta" onClick={abrirAgendar}>
-                <span className="tt-cta-ic vidro vidro-claro"><TtIco.cal/></span>
-                <span className="tt-cta-text">
-                  <span className="tt-cta-t1">Quero experimentar</span>
-                  <span className="tt-cta-t2">Agende um horário com a Morgane</span>
-                </span>
-                <span className="tt-cta-go vidro vidro-claro"><TtIco.seta/></span>
-              </button>
+            <div className="tt-acoes tt-acoes-joias">
               <button className="tt-pixbtn vidro vidro-claro" onClick={()=>setView('pix')}>
                 <span className="ic"><TtIco.qr/></span>
                 <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
