@@ -5326,12 +5326,12 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     .tt-jo-prog i{display:block;height:100%;background:var(--ouro);transform-origin:left center;animation:tt-prog linear both;}
     /* COLUNA DIREITA — detalhes + miniaturas + ações */
     .tt-jo-side{grid-area:side;display:flex;flex-direction:column;min-width:0;min-height:0;}
-    .tt-jo-det{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;animation:tt-foto-in .6s var(--saida) both;}
+    .tt-jo-det{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;animation:tt-foto-in .6s var(--saida) both;}
     .tt-jo-tag{font:800 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;letter-spacing:.34em;text-transform:uppercase;color:var(--ouro-txt);}
     .tt-jo-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(30px,min(3.6vw,6.4vh),54px);line-height:1.05;color:var(--marrom);margin:.26em 0 .14em;}
     .tt-jo-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(26px,min(3vw,5vh),44px);background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.5em;}
-    .tt-jo-desc{font:400 clamp(15px,1.4vw,21px)/1.55 'Manrope',sans-serif;color:var(--ink2);margin:0 0 1.1em;max-width:52ch;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden;}
-    .tt-jo-selo{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;color:var(--ouro-txt);font:700 clamp(12px,1.05vw,14px)/1 'Manrope',sans-serif;background:#fffdf9;border:1px solid var(--linha);border-radius:999px;padding:9px 16px;}
+    .tt-jo-desc{font:400 clamp(15px,1.4vw,21px)/1.6 'Manrope',sans-serif;color:var(--ink2);margin:0 auto 1.2em;max-width:46ch;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden;}
+    .tt-jo-selo{display:inline-flex;align-items:center;gap:8px;align-self:center;color:var(--ouro-txt);font:700 clamp(12px,1.05vw,14px)/1 'Manrope',sans-serif;background:#fffdf9;border:1px solid var(--linha);border-radius:999px;padding:9px 16px;}
     .tt-jo-selo svg{color:var(--ouro);}
     .tt-jo-thumbs{display:flex;align-items:center;min-width:0;margin-top:auto;padding-top:clamp(12px,2vh,20px);}
     .tt-jo-thumbs .tt-thumbstrip{justify-content:flex-start;}
