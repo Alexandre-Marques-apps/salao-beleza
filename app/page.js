@@ -5110,7 +5110,7 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     }
 
     /* ── Marketplace de Joias ── */
-    .tt-joias{display:grid;height:100%;min-height:0;
+    .tt-joias{display:grid;min-height:0;
       grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);
       grid-template-rows:auto minmax(0,1fr);
       grid-template-areas:"head cats" "stage side";
