@@ -2,6 +2,8 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { PIX, pixConferido } from '../lib/pix.js'
 import LojaJoias from './_loja/LojaJoias.js'
+import { JOIAS } from '../lib/joias-catalogo.js'
+const JOIAS_CAT_ORDER=['Anéis','Argolas','Brincos','Ear Cuffs','Colares','Pulseiras','Piercings','Pingentes','Tornozeleiras','Conjuntos']
 
 // ── Proxy de dados ─────────────────────────────────────
 // Imita a fatia da API do Supabase que o app usa, mas roteia todas as
@@ -134,6 +136,7 @@ function getSalonSlots(dmy){
 // Banner promocional + material educativo, editável pelo admin e
 // guardado no banco (salon_settings key='portal').
 const DEFAULT_PORTAL = {
+  capa:'',   // foto de capa do app da cliente (vazio = usa /morgane.jpg)
   hero:{
     ativo:true,
     scriptTop:'Sua beleza,',
@@ -178,6 +181,7 @@ async function salvarPortal(cfg){
 // Storage (bucket 'mesa') — aqui guardamos só as URLs.
 const DEFAULT_MESA = {
   intervalo: 7,          // segundos por slide
+  joiasAtivo: true,      // mostra a vitrine Morgane Joias no totem
   cta: {
     titulo: 'Agende seu horário',
     texto: 'Toque para escolher data, serviço e profissional',
@@ -215,6 +219,29 @@ async function carregarMesa(){
 async function salvarMesa(cfg){
   const {error}=await supabase.from('salon_settings').upsert({key:'mesa',value:JSON.stringify(cfg),updated_at:new Date().toISOString()})
   return !error
+}
+// ── CATÁLOGO DE JOIAS (Marketplace do totem) ───────────
+// Semente no código (pedido Effeá #125); o catálogo real é editável
+// no ADM e guardado no banco (salon_settings key='joias').
+const WA_MORGANE = '41984942166' // WhatsApp de vendas da Morgane (fallback do CTA da Loja)
+const DEFAULT_JOIAS = { itens: JOIAS, whatsapp: WA_MORGANE }
+async function carregarJoias(){
+  try{
+    const {data}=await supabase.from('salon_settings').select('value').eq('key','joias').single()
+    if(data?.value){ const cfg=JSON.parse(data.value); if(cfg&&Array.isArray(cfg.itens)) return cfg }
+  }catch{}
+  return DEFAULT_JOIAS
+}
+async function salvarJoias(cfg){
+  const {error}=await supabase.from('salon_settings').upsert({key:'joias',value:JSON.stringify(cfg),updated_at:new Date().toISOString()})
+  return !error
+}
+function ordenaJoias(itens){
+  return [...(itens||[])].sort((a,b)=>{
+    const ca=JOIAS_CAT_ORDER.indexOf(a.categoria), cb=JOIAS_CAT_ORDER.indexOf(b.categoria)
+    if(ca!==cb)return (ca<0?99:ca)-(cb<0?99:cb)
+    return (a.nome||'').localeCompare(b.nome||'')
+  })
 }
 // Texto com efeito dourado metálico (usado no hero do portal)
 const GOLD_TEXT={background:'linear-gradient(135deg,#e7c079,#c9992f 45%,#a9781f)',WebkitBackgroundClip:'text',backgroundClip:'text',WebkitTextFillColor:'transparent',color:'#b8860b'}
@@ -1139,6 +1166,7 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
     {id:'funcionamento',label:'Funcionamento',icon:'🕐'},
     {id:'portal',label:'Portal / Conteúdo',icon:'📣'},
     {id:'mesa',label:'Totem / Mesa',icon:'🖥'},
+    {id:'joias',label:'Joias',icon:'💍'},
     {id:'minha_senha',label:'Minha Senha',icon:'🔑'},
   ]
 
@@ -1864,6 +1892,9 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
 
           {tab==='mesa'&&(<div className="au">
             <MesaAdmin toast2={toast2} onMesa={onMesa}/>
+          </div>)}
+          {tab==='joias'&&(<div className="au">
+            <JoiasAdmin toast2={toast2}/>
           </div>)}
 
           {tab==='minha_senha'&&(<div className="au">
@@ -3323,7 +3354,7 @@ function useBrilhoVidro(){
 }
 
 function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
-  const [tab,setTab]=useState('agendar')
+  const [tab,setTab]=useState('loja')
   const [srvs,setSrvs]=useState([])
   const [profs,setProfs]=useState([])
   const [ags,setAgs]=useState([])
@@ -3339,6 +3370,11 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
   const [sending,setSending]=useState(false)
   const [showConfirm,setShowConfirm]=useState(false)
   const [fotoPopup,setFotoPopup]=useState(null)
+  // Loja (Marketplace de Joias na visão da cliente)
+  const [portalJoias,setPortalJoias]=useState(DEFAULT_JOIAS)
+  const [lojaCat,setLojaCat]=useState('Todas')
+  const [lojaSel,setLojaSel]=useState(null)
+  useEffect(()=>{ let v=true; const L=()=>carregarJoias().then(c=>{if(v)setPortalJoias(c&&Array.isArray(c.itens)?c:DEFAULT_JOIAS)}); L(); const t=setInterval(L,5*60*1000); return()=>{v=false;clearInterval(t)} },[])
   const [sucesso,setSucesso]=useState(false)
   const [rolou,setRolou]=useState(false)
   useBrilhoVidro()
@@ -3531,7 +3567,15 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
   if(fotoPopup)ultimaFotoRef.current=fotoPopup
   const pronto=!!(selProf&&selSrv&&selDmy&&selTime)
   const primeiroNome=(cliente.full_name||'').split(' ')[0]
-  const TABS=[{id:'agendar',l:'Agendar'},{id:'historico',l:'Reservas'},{id:'sobre',l:'Sobre'}]
+  const TABS=[{id:'loja',l:'Loja'},{id:'agendar',l:'Agendar'},{id:'historico',l:'Reservas'},{id:'sobre',l:'Sobre'}]
+  const lojaAtivasOrd=ordenaJoias((portalJoias.itens||[]).filter(j=>j&&j.ativo!==false))
+  const LOJA_CATS=['Todas',...JOIAS_CAT_ORDER.filter(c=>lojaAtivasOrd.some(j=>j.categoria===c))]
+  const lojaItens=lojaCat==='Todas'?lojaAtivasOrd:lojaAtivasOrd.filter(j=>j.categoria===lojaCat)
+  const waDig=((portalJoias.whatsapp||'').replace(/\D/g,''))||WA_MORGANE
+  const waLojaLink=waDig.length>=10?(j)=>`https://wa.me/55${waDig}?text=${encodeURIComponent('Oi Morgane! Tenho interesse na peça '+j.nome+' ('+fmtCurrency(j.preco)+'). Está disponível?')}`:null
+  const lojaIdx=lojaSel?lojaItens.findIndex(x=>x.slug===lojaSel.slug):-1
+  const irPeca=(dir)=>{ if(lojaIdx<0||lojaItens.length<2)return; const n=(lojaIdx+dir+lojaItens.length)%lojaItens.length; setLojaSel(lojaItens[n]) }
+  const compartilharPeca=(j)=>{ const txt='Olha essa peça da Morgane Joias 💍\n'+j.nome+' — '+fmtCurrency(j.preco); if(navigator.share){navigator.share({title:j.nome,text:txt}).catch(()=>{})} else {window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank')} }
   const iTab=Math.max(0,TABS.findIndex(t=>t.id===tab))
   // a gota de vidro estica a cada troca de aba (alterna o nome da animação para ela tocar de novo)
   if(gota.current.ultimo!==iTab){gota.current.ultimo=iTab;gota.current.n++}
@@ -3759,6 +3803,41 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
     @media (prefers-reduced-transparency:reduce){
       .cp-hdr::before,.cp-cta-in,.cp-folha,.cp-ok,.cp-quem,.cp-sair{background:#fffdf9!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;}
     }
+    /* ── LOJA (Marketplace de Joias) ── */
+    .cp-loja{padding-bottom:20px;}
+    .cp-loja-cats{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 14px;scrollbar-width:none;}
+    .cp-loja-cats::-webkit-scrollbar{display:none;}
+    .cp-loja-cat{flex:0 0 auto;border:1px solid var(--hair);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:9px 16px;font:700 13px/1 Manrope,sans-serif;cursor:pointer;white-space:nowrap;}
+    .cp-loja-cat.on{background:linear-gradient(135deg,#d9b46e,#b8862f);color:#fff;border-color:transparent;box-shadow:0 6px 16px -6px rgba(184,134,47,.55);}
+    .cp-loja-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;}
+    .cp-loja-card{display:flex;flex-direction:column;text-align:left;border:1px solid var(--hair);background:#fff;border-radius:16px;overflow:hidden;cursor:pointer;padding:0;box-shadow:0 10px 24px -16px rgba(120,80,30,.4);transition:transform .2s;}
+    .cp-loja-card:active{transform:scale(.98);}
+    .cp-loja-foto{position:relative;aspect-ratio:1;background:#f1e7d8;overflow:hidden;}
+    .cp-loja-foto img{width:100%;height:100%;object-fit:cover;display:block;}
+    .cp-loja-card.esg .cp-loja-foto img{filter:grayscale(.5) opacity(.72);}
+    .cp-loja-badge{position:absolute;top:8px;left:8px;background:rgba(59,41,20,.82);color:#fff;font:800 10px/1 Manrope,sans-serif;letter-spacing:.1em;text-transform:uppercase;padding:5px 9px;border-radius:999px;}
+    .cp-loja-badge.big{top:12px;left:12px;font-size:12px;padding:7px 12px;}
+    .cp-loja-info{padding:10px 12px 13px;}
+    .cp-loja-cat2{font:800 9.5px/1 Manrope,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--ouro);}
+    .cp-loja-nome{font-family:'Noto Serif',serif;font-weight:600;font-size:15px;color:#3b2914;margin:5px 0 4px;line-height:1.2;}
+    .cp-loja-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:16px;background:linear-gradient(135deg,#d9b46e,#b8862f);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+    .cp-loja-vazio{text-align:center;color:var(--ink2);padding:44px 10px;font-size:14px;}
+    .cp-loja-det{text-align:center;}
+    .cp-loja-det-foto{position:relative;width:100%;aspect-ratio:1;border-radius:18px;overflow:hidden;background:#f1e7d8;margin-bottom:14px;}
+    .cp-loja-det-foto img{width:100%;height:100%;object-fit:cover;display:block;}
+    .cp-loja-det-cat{font:800 10px/1 Manrope,sans-serif;letter-spacing:.24em;text-transform:uppercase;color:var(--ouro);}
+    .cp-loja-det-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:24px;color:#3b2914;margin:6px 0 4px;}
+    .cp-loja-det-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:22px;background:linear-gradient(135deg,#d9b46e,#b8862f);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:12px;}
+    .cp-loja-det-desc{font:400 14.5px/1.6 Manrope,sans-serif;color:var(--ink2);margin:0 auto 14px;max-width:40ch;}
+    .cp-loja-det-selo{display:inline-flex;align-items:center;gap:6px;color:var(--ouro);font:700 12px/1 Manrope,sans-serif;background:#fffdf9;border:1px solid var(--hair);border-radius:999px;padding:8px 14px;}
+    .cp-loja-wa{display:block;margin-top:16px;text-align:center;text-decoration:none;background:#25D366;color:#fff;font:800 15px/1 Manrope,sans-serif;padding:15px;border-radius:14px;box-shadow:0 10px 24px -10px rgba(37,211,102,.6);}
+    .cp-loja-nav{position:absolute;top:50%;transform:translateY(-50%);width:40px;height:40px;border:none;border-radius:999px;background:rgba(59,41,20,.55);color:#fff;font:400 26px/1 Manrope,sans-serif;display:flex;align-items:center;justify-content:center;cursor:pointer;backdrop-filter:blur(4px);padding-bottom:3px;}
+    .cp-loja-nav.prev{left:10px;}
+    .cp-loja-nav.next{right:10px;}
+    .cp-loja-nav:active{background:rgba(59,41,20,.78);}
+    .cp-loja-cont{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:rgba(59,41,20,.6);color:#fff;font:700 11px/1 Manrope,sans-serif;letter-spacing:.06em;padding:5px 11px;border-radius:999px;backdrop-filter:blur(4px);}
+    .cp-loja-share{display:inline-flex;align-items:center;gap:8px;margin-top:10px;background:none;border:none;color:var(--ink2);font:700 13px/1 Manrope,sans-serif;cursor:pointer;padding:8px;}
+    .cp-loja-share:active{color:var(--ouro);}
   `
 
   const cabecalhoPasso=(n,feito,titulo,extra)=>(
@@ -3792,7 +3871,7 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
       <div className="cp-hero" ref={heroRef} aria-hidden="true">
         <div className="cp-hero-brilho"/>
         <div className="cp-hero-media">
-          <img className="cp-hero-img" src={FOTO_MORGANE} alt="" fetchpriority="high" decoding="async"/>
+          <img className="cp-hero-img" src={portal.capa||FOTO_MORGANE} alt="" fetchpriority="high" decoding="async"/>
         </div>
         <div className="cp-hero-luz"/>
         <div className="cp-hero-veu"/>
@@ -3806,8 +3885,8 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
 
       <main className={`cp-main${pronto&&tab==='agendar'?' com-cta':''}`}>
         {/* ABAS */}
-        <div className="cp-seg" role="tablist" ref={segRef}>
-          <span className={'cp-seg-pilula vidro vidro-claro'+(gota.current.n?' gota'+(gota.current.n%2):'')} style={{transform:`translateX(${iTab*100}%)`}}/>
+        <div className="cp-seg" role="tablist" ref={segRef} style={{gridTemplateColumns:`repeat(${TABS.length},1fr)`}}>
+          <span className={'cp-seg-pilula vidro vidro-claro'+(gota.current.n?' gota'+(gota.current.n%2):'')} style={{transform:`translateX(${iTab*100}%)`,width:`calc((100% - 8px) / ${TABS.length})`}}/>
           {TABS.map(t=>(
             <button key={t.id} role="tab" aria-selected={tab===t.id} className={tab===t.id?'on':''} onClick={()=>trocarTab(t.id)}>
               {t.l}{t.id==='historico'&&proximas.length>0&&<span className="cp-bolinha">{proximas.length}</span>}
@@ -4017,7 +4096,7 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
           <div className="cp-pane" key="sobre">
             <div className="cp-card">
               <div className="cp-sobre-topo">
-                <div className="cp-sobre-foto"><img src={FOTO_MORGANE} alt="Morgane Faoli" decoding="async"/></div>
+                <div className="cp-sobre-foto"><img src={portal.capa||FOTO_MORGANE} alt="Morgane Faoli" decoding="async"/></div>
                 <div>
                   <div style={{fontFamily:'Parisienne,cursive',fontSize:32,lineHeight:1.05,...GOLD_TEXT}}>Morgane Faoli</div>
                   <div style={{fontSize:10.5,fontWeight:800,letterSpacing:3,textTransform:'uppercase',color:'var(--ouro)',marginTop:2}}>Nail Designer</div>
@@ -4064,6 +4143,36 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
             </div>
           </div>
         )}
+
+        {/* ── ABA LOJA (Marketplace de Joias) ── */}
+        {tab==='loja'&&(
+          <section className="cp-loja">
+            <div className="cp-loja-cats">
+              {LOJA_CATS.map(c=>(
+                <button key={c} className={'cp-loja-cat'+(c===lojaCat?' on':'')} onClick={()=>setLojaCat(c)}>{c}</button>
+              ))}
+            </div>
+            {lojaItens.length===0?(
+              <div className="cp-loja-vazio">Nenhuma peça por aqui ainda. Em breve! 💍</div>
+            ):(
+              <div className="cp-loja-grid">
+                {lojaItens.map(j=>(
+                  <button key={j.slug} className={'cp-loja-card'+(j.qtd<=0?' esg':'')} onClick={()=>setLojaSel(j)}>
+                    <div className="cp-loja-foto">
+                      <img src={j.foto} alt={j.nome} loading="lazy"/>
+                      {j.qtd<=0&&<span className="cp-loja-badge">Esgotado</span>}
+                    </div>
+                    <div className="cp-loja-info">
+                      <div className="cp-loja-cat2">{j.categoria}</div>
+                      <div className="cp-loja-nome">{j.nome}</div>
+                      <div className="cp-loja-preco">{fmtCurrency(j.preco)}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </main>
 
       {/* BARRA FLUTUANTE — aparece quando o agendamento está completo */}
@@ -4105,6 +4214,39 @@ function PortalCliente({cliente,onLogout,salonName='Morgane Faoli Nail Style'}){
       <FolhaInferior aberta={!!fotoPopup} onFechar={()=>setFotoPopup(null)} titulo="Minha referência">
         <div style={{fontFamily:'Noto Serif,serif',fontSize:19,fontWeight:600,marginBottom:14}}>Minha referência</div>
         {(fotoPopup||ultimaFotoRef.current)&&<img src={fotoPopup||ultimaFotoRef.current} alt="Referência" style={{width:'100%',maxHeight:'62dvh',objectFit:'contain',display:'block',borderRadius:18,background:'#f6f1e8'}}/>}
+      </FolhaInferior>
+
+      {/* DETALHE DA PEÇA (Loja) */}
+      <FolhaInferior aberta={!!lojaSel} onFechar={()=>setLojaSel(null)} titulo={lojaSel?.nome||'Peça'}>
+        {lojaSel&&(
+          <div className="cp-loja-det">
+            <div className="cp-loja-det-foto">
+              <img src={lojaSel.foto} alt={lojaSel.nome}/>
+              {lojaSel.qtd<=0&&<span className="cp-loja-badge big">Esgotado</span>}
+              {lojaItens.length>1&&(
+                <>
+                  <button className="cp-loja-nav prev" aria-label="Peça anterior" onClick={()=>irPeca(-1)}>‹</button>
+                  <button className="cp-loja-nav next" aria-label="Próxima peça" onClick={()=>irPeca(1)}>›</button>
+                  <span className="cp-loja-cont">{lojaIdx+1} / {lojaItens.length}</span>
+                </>
+              )}
+            </div>
+            <div className="cp-loja-det-cat">{lojaSel.categoria}</div>
+            <div className="cp-loja-det-nome">{lojaSel.nome}</div>
+            <div className="cp-loja-det-preco">{fmtCurrency(lojaSel.preco)}</div>
+            <p className="cp-loja-det-desc">{lojaSel.descricao}</p>
+            <div className="cp-loja-det-selo">✦ Folheada a ouro · processo antialérgico</div>
+            {waLojaLink&&(
+              <a className="cp-loja-wa" href={waLojaLink(lojaSel)} target="_blank" rel="noreferrer">
+                {lojaSel.qtd<=0?'Avise-me quando chegar':'Reservar no WhatsApp'}
+              </a>
+            )}
+            <button className="cp-loja-share" onClick={()=>compartilharPeca(lojaSel)}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>
+              Compartilhar
+            </button>
+          </div>
+        )}
       </FolhaInferior>
 
       {/* SUCESSO */}
@@ -4326,6 +4468,35 @@ function PortalAdmin({toast2}){
   }
   const removeFoto=i=>setCfg(c=>({...c,hero:{...c.hero,fotos:(c.hero.fotos||[]).filter((_,idx)=>idx!==i)}}))
 
+  const capaRef=useRef(null)
+  function redimensionaCapa(file){
+    return new Promise((resolve,reject)=>{
+      const r=new FileReader()
+      r.onerror=()=>reject(new Error('read'))
+      r.onload=()=>{
+        const img=new Image()
+        img.onerror=()=>reject(new Error('img'))
+        img.onload=()=>{
+          const maxW=1100
+          const esc=Math.min(1,maxW/img.width)
+          const w=Math.round(img.width*esc),h=Math.round(img.height*esc)
+          const c=document.createElement('canvas');c.width=w;c.height=h
+          c.getContext('2d').drawImage(img,0,0,w,h)
+          resolve(c.toDataURL('image/jpeg',0.85))
+        }
+        img.src=r.result
+      }
+      r.readAsDataURL(file)
+    })
+  }
+  async function addCapa(e){
+    const f=e.target.files&&e.target.files[0]; e.target.value=''
+    if(!f)return
+    try{ const dataUrl=await redimensionaCapa(f); setCfg(c=>({...c,capa:dataUrl})) }
+    catch{ toast2('Não consegui processar a imagem.',false) }
+  }
+  const removeCapa=()=>setCfg(c=>({...c,capa:''}))
+
   async function salvar(){
     const ok=await salvarPortal(cfg)
     setSaved(true)
@@ -4338,6 +4509,23 @@ function PortalAdmin({toast2}){
 
   return(
     <div style={{maxWidth:680}}>
+      {/* FOTO DE CAPA */}
+      <div className="card">
+        <div className="card-hd"><span className="ch">Foto de capa</span></div>
+        <div style={{padding:'0 22px 20px'}}>
+          <div style={{fontSize:13,color:T.onSurfaceLow,lineHeight:1.6,marginBottom:12}}>A foto que abre o app da cliente (topo) e aparece na aba <b>Sobre</b>. Use uma imagem na <b>vertical</b> e de boa qualidade.</div>
+          <div style={{position:'relative',width:'100%',maxWidth:240,aspectRatio:'3 / 4',borderRadius:14,overflow:'hidden',background:T.surfaceLow,boxShadow:'0 10px 26px -14px rgba(120,80,30,.4)'}}>
+            <img src={cfg.capa||FOTO_MORGANE} alt="Capa" style={{width:'100%',height:'100%',objectFit:'cover',objectPosition:'50% 16%',display:'block'}}/>
+          </div>
+          <div style={{display:'flex',gap:8,marginTop:12,flexWrap:'wrap',alignItems:'center'}}>
+            <button onClick={()=>capaRef.current&&capaRef.current.click()} className="btn btn-primary" style={{padding:'10px 16px',fontSize:13}}>Trocar foto de capa</button>
+            {cfg.capa&&<button onClick={removeCapa} className="btn btn-ghost btn-sm">Usar a padrão</button>}
+          </div>
+          <input ref={capaRef} type="file" accept="image/*" onChange={addCapa} style={{display:'none'}}/>
+          <div style={{...hint,marginTop:10}}>Depois de trocar, clique em <b>Salvar</b> no fim da página para publicar.</div>
+        </div>
+      </div>
+
       {/* HERO / DESTAQUE DO PORTAL */}
       <div className="card">
         <div className="card-hd">
@@ -4520,6 +4708,23 @@ function MesaAdmin({toast2,onMesa}){
 
   return(
     <div style={{maxWidth:680}}>
+      {/* MARKETPLACE DE JOIAS */}
+      <div className="card">
+        <div className="card-hd"><span className="ch">Marketplace de Joias</span></div>
+        <div style={{padding:'0 22px 20px'}}>
+          <div style={{display:'flex',alignItems:'center',gap:14}}>
+            <div style={{flex:1}}>
+              <div style={{fontSize:14,fontWeight:700,color:T.onSurface}}>Mostrar a vitrine de joias no totem</div>
+              <div style={{fontSize:12,color:T.onSurfaceLow,lineHeight:1.5,marginTop:3}}>Quando ligado, aparece o botão <b style={{color:T.primary}}>Morgane Joias</b> no totem e a cliente navega o carrossel de semijoias. Desligado, o botão some e nada muda na vitrine de unhas.</div>
+            </div>
+            <div onClick={async()=>{const n={...cfg,joiasAtivo:!(cfg.joiasAtivo!==false)};const ok=await persist(n);toast2(ok?(n.joiasAtivo?'Marketplace de Joias ativado no totem.':'Marketplace de Joias desativado.'):'Falha ao salvar.',ok)}}
+              style={{width:52,height:28,borderRadius:14,cursor:'pointer',background:(cfg.joiasAtivo!==false)?T.primary:T.surfaceHigh,position:'relative',flexShrink:0,transition:'background .2s'}}>
+              <div style={{position:'absolute',top:3,left:(cfg.joiasAtivo!==false)?27:3,width:22,height:22,borderRadius:'50%',background:'#fff',transition:'left .2s',boxShadow:'0 1px 4px rgba(0,0,0,.2)'}}/>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* ACESSO DO TOTEM */}
       <div className="card">
         <div className="card-hd"><span className="ch">Acesso do totem</span></div>
@@ -4638,6 +4843,8 @@ const TtIco={
   sair:()=>(<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h3.5A2.5 2.5 0 0 1 20 6.5v11a2.5 2.5 0 0 1-2.5 2.5H14"/><path d="M10 16l-4-4 4-4M6 12h10"/></svg>),
   qr:()=>(<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.6"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.6"/><path d="M14 14h2.6v2.6H14zM17.9 17.9h2.6v2.6h-2.6zM17.9 14h2.6M14 17.9v2.6"/></svg>),
   cadeado:()=>(<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/></svg>),
+  selo:()=>(<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 2.4l2.3 4.7 5.2.76-3.75 3.66.88 5.18L12 18.9l-4.66 2.4.88-5.18L4.47 8.46l5.2-.76z"/></svg>),
+  joia:()=>(<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M7 3h10l4 6-9 12L3 9z"/><path d="M3 9h18M8.5 3l-1.5 6 5 12M15.5 3l1.5 6-5 12"/></svg>),
   apagar:()=>(<svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M8.5 5H19a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8.5L3 12z"/><path d="M11.5 9.5l5 5M16.5 9.5l-5 5"/></svg>),
 }
 
@@ -4654,6 +4861,144 @@ function mascaraTel(d){
 }
 const dois=n=>String(n).padStart(2,'0')
 
+// ── ADM: Catálogo de Joias (Marketplace do totem) ──
+function JoiasAdmin({toast2}){
+  const [cfg,setCfg]=useState(DEFAULT_JOIAS)
+  const [carregando,setCarregando]=useState(true)
+  const [upIdx,setUpIdx]=useState(null)
+  const fileRef=useRef(null)
+  const alvoFoto=useRef(null)
+
+  useEffect(()=>{
+    let vivo=true
+    carregarJoias().then(c=>{if(vivo)setCfg(c&&Array.isArray(c.itens)?c:DEFAULT_JOIAS)}).finally(()=>{if(vivo)setCarregando(false)})
+    return()=>{vivo=false}
+  },[])
+
+  const persist=async(next)=>{ setCfg(next); const ok=await salvarJoias(next); if(!ok)toast2('Falha ao salvar.',false); return ok }
+  const setItem=(i,k,v)=>setCfg(c=>{const it=[...(c.itens||[])];it[i]={...it[i],[k]:v};return{...c,itens:it}})
+  const salvarItem=(i,k,v)=>persist({...cfg,itens:(cfg.itens||[]).map((it,idx)=>idx===i?{...it,[k]:v}:it)})
+
+  function redimensiona(file){
+    return new Promise((resolve,reject)=>{
+      const r=new FileReader()
+      r.onerror=()=>reject(new Error('read'))
+      r.onload=()=>{
+        const img=new Image()
+        img.onerror=()=>reject(new Error('img'))
+        img.onload=()=>{
+          const maxW=1100
+          const escala=Math.min(1,maxW/img.width)
+          const w=Math.round(img.width*escala),h=Math.round(img.height*escala)
+          const c=document.createElement('canvas');c.width=w;c.height=h
+          c.getContext('2d').drawImage(img,0,0,w,h)
+          resolve(c.toDataURL('image/jpeg',0.88))
+        }
+        img.src=r.result
+      }
+      r.readAsDataURL(file)
+    })
+  }
+
+  function escolherFoto(i){ alvoFoto.current=i; fileRef.current&&fileRef.current.click() }
+  async function addFotoItem(e){
+    const i=alvoFoto.current; const f=e.target.files&&e.target.files[0]; e.target.value=''
+    if(f==null||i==null)return
+    setUpIdx(i)
+    try{
+      const dataUrl=await redimensiona(f)
+      const res=await fetch('/api/mesa-upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({dataUrl})})
+      const json=await res.json()
+      if(!json.ok){toast2(json.erro||'Falha ao enviar a foto.',false);setUpIdx(null);return}
+      const antigo=(cfg.itens||[])[i]
+      const it=(cfg.itens||[]).map((x,idx)=>idx===i?{...x,foto:json.url,fotoPath:json.path}:x)
+      const ok=await persist({...cfg,itens:it})
+      if(antigo&&antigo.fotoPath){ fetch('/api/mesa-upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',path:antigo.fotoPath})}).catch(()=>{}) }
+      toast2(ok?'Foto atualizada!':'Foto enviada, mas falhou ao salvar.',ok)
+    }catch(err){toast2('Não consegui processar a imagem.',false)}
+    setUpIdx(null)
+  }
+
+  function addPeca(){
+    const nova={slug:'nova-'+Math.random().toString(36).slice(2,8),nome:'Nova peça',categoria:'Anéis',preco:0,foto:'',qtd:1,ativo:true,descricao:''}
+    persist({...cfg,itens:[nova,...(cfg.itens||[])]})
+    toast2('Peça adicionada — preencha os dados.',true)
+  }
+  async function removePeca(i){
+    const it=(cfg.itens||[])[i]
+    if(typeof window!=='undefined'&&!window.confirm(`Remover "${it?.nome||'esta peça'}" do catálogo?`))return
+    await persist({...cfg,itens:(cfg.itens||[]).filter((_,idx)=>idx!==i)})
+    if(it&&it.fotoPath){ fetch('/api/mesa-upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'delete',path:it.fotoPath})}).catch(()=>{}) }
+    toast2('Peça removida.',true)
+  }
+
+  const ta={width:'100%',minHeight:60,padding:'10px 12px',background:T.surfaceLow,border:'1px solid transparent',borderRadius:10,fontFamily:'Manrope,sans-serif',fontSize:13,color:T.onSurface,outline:'none',boxSizing:'border-box',resize:'vertical',lineHeight:1.5}
+  const stepBtn={width:30,height:30,borderRadius:8,border:`1px solid ${T.surfaceHigh}`,background:T.surfaceLow,color:T.onSurface,fontSize:16,cursor:'pointer',lineHeight:1,flexShrink:0}
+
+  if(carregando)return <div style={{padding:40,textAlign:'center',color:T.onSurfaceLow,fontSize:13}}>Carregando catálogo…</div>
+
+  const itens=cfg.itens||[]
+  const ativos=itens.filter(j=>j.ativo!==false).length
+  const esgotados=itens.filter(j=>(j.qtd||0)<=0).length
+
+  return(
+    <div style={{maxWidth:820}}>
+      <div className="card">
+        <div className="card-hd"><span className="ch">Catálogo de Joias</span><span style={{fontSize:11,color:T.onSurfaceLow}}>{ativos} ativas · {esgotados} esgotadas · {itens.length} no total</span></div>
+        <div style={{padding:'0 22px 20px'}}>
+          <div style={{fontSize:13,color:T.onSurfaceLow,lineHeight:1.6,marginBottom:14}}>
+            Edite preço, quantidade, foto e descrição de cada peça. Quando a <b>quantidade chega a 0</b>, a peça aparece como <b>Esgotado</b>. Desligue <b>Ativa</b> para escondê-la. Para ligar/desligar o Marketplace do totem, use a aba <b style={{color:T.primary}}>Totem / Mesa</b>. O catálogo aparece também na <b>Loja</b> do app da cliente. As alterações aparecem em poucos minutos.
+          </div>
+          <label className="lbl">WhatsApp da loja <span style={{color:T.onSurfaceLow,fontWeight:400}}>(para a cliente reservar pelo app — deixe em branco para não mostrar o botão)</span></label>
+          <input className="inp" value={cfg.whatsapp||''} onChange={e=>setCfg(c=>({...c,whatsapp:e.target.value}))} onBlur={()=>persist(cfg)} placeholder="(41) 99999-0000"/>
+          <button onClick={addPeca} className="btn btn-primary" style={{padding:'11px 18px',fontSize:13,marginTop:14}}>＋ Adicionar peça</button>
+        </div>
+      </div>
+
+      {itens.map((it,i)=>(
+        <div className="card" key={it.slug||i} style={{opacity:it.ativo===false?.6:1}}>
+          <div style={{padding:16,display:'flex',gap:14,alignItems:'flex-start',flexWrap:'wrap'}}>
+            <div style={{position:'relative',width:92,height:92,flexShrink:0,borderRadius:12,overflow:'hidden',background:T.surfaceLow}}>
+              {it.foto?<img src={it.foto} alt="" style={{width:'100%',height:'100%',objectFit:'cover',display:'block'}}/>:<div style={{display:'grid',placeItems:'center',height:'100%',color:T.onSurfaceLow,fontSize:24}}>💍</div>}
+              <button onClick={()=>escolherFoto(i)} disabled={upIdx===i} style={{position:'absolute',bottom:0,left:0,right:0,border:'none',background:'rgba(0,0,0,.55)',color:'#fff',fontSize:11,padding:'5px 0',cursor:upIdx===i?'wait':'pointer'}}>{upIdx===i?'Enviando…':'Trocar foto'}</button>
+              {(it.qtd||0)<=0&&<div style={{position:'absolute',top:4,left:4,background:'rgba(59,41,20,.85)',color:'#fff',fontSize:9,fontWeight:800,letterSpacing:'.08em',padding:'3px 6px',borderRadius:6}}>ESGOTADO</div>}
+            </div>
+            <div style={{flex:1,minWidth:230,display:'flex',flexDirection:'column',gap:8}}>
+              <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                <input className="inp" style={{flex:2,minWidth:150}} value={it.nome||''} onChange={e=>setItem(i,'nome',e.target.value)} onBlur={()=>persist(cfg)} placeholder="Nome da peça"/>
+                <select className="inp" style={{flex:1,minWidth:120}} value={it.categoria||'Anéis'} onChange={e=>salvarItem(i,'categoria',e.target.value)}>
+                  {JOIAS_CAT_ORDER.map(c=><option key={c} value={c}>{c}</option>)}
+                </select>
+              </div>
+              <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+                <div style={{display:'flex',alignItems:'center',gap:6}}>
+                  <span style={{fontSize:12,color:T.onSurfaceLow}}>R$</span>
+                  <input className="inp" type="number" step="0.01" style={{width:94}} value={it.preco??''} onChange={e=>setItem(i,'preco',parseFloat(e.target.value)||0)} onBlur={()=>persist(cfg)} placeholder="0,00"/>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:6}}>
+                  <span style={{fontSize:12,color:T.onSurfaceLow}}>Qtd</span>
+                  <button onClick={()=>salvarItem(i,'qtd',Math.max(0,(it.qtd||0)-1))} style={stepBtn}>−</button>
+                  <input className="inp" type="number" style={{width:54,textAlign:'center'}} value={it.qtd??0} onChange={e=>setItem(i,'qtd',Math.max(0,parseInt(e.target.value)||0))} onBlur={()=>persist(cfg)}/>
+                  <button onClick={()=>salvarItem(i,'qtd',(it.qtd||0)+1)} style={stepBtn}>＋</button>
+                </div>
+                <div style={{display:'flex',alignItems:'center',gap:8,marginLeft:'auto'}}>
+                  <span style={{fontSize:12,color:T.onSurfaceLow}}>Ativa</span>
+                  <div onClick={()=>salvarItem(i,'ativo',!(it.ativo!==false))} style={{width:44,height:24,borderRadius:12,cursor:'pointer',background:(it.ativo!==false)?T.primary:T.surfaceHigh,position:'relative',flexShrink:0}}>
+                    <div style={{position:'absolute',top:3,left:(it.ativo!==false)?23:3,width:18,height:18,borderRadius:'50%',background:'#fff',transition:'left .2s',boxShadow:'0 1px 4px rgba(0,0,0,.2)'}}/>
+                  </div>
+                  <button onClick={()=>removePeca(i)} title="Remover" style={{border:'none',background:'none',color:T.danger,cursor:'pointer',fontSize:16,padding:4,flexShrink:0}}>✕</button>
+                </div>
+              </div>
+              <textarea style={ta} value={it.descricao||''} onChange={e=>setItem(i,'descricao',e.target.value)} onBlur={()=>persist(cfg)} placeholder="Descrição da peça"/>
+            </div>
+          </div>
+        </div>
+      ))}
+      <input ref={fileRef} type="file" accept="image/*" onChange={addFotoItem} style={{display:'none'}}/>
+    </div>
+  )
+}
+
 function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   const [cfg,setCfg]=useState(DEFAULT_MESA)
   const [view,setView]=useState('display')   // display | id | cliente
@@ -4667,6 +5012,13 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   // n conta as trocas — reinicia o relógio e a barrinha de progresso.
   const [foto,setFoto]=useState({i:0,prev:null,n:0})
   const [info,setInfo]=useState({i:0,prev:null,n:0})
+  // Marketplace de Joias (vitrine de semijoias — catálogo estático)
+  const [joiaCat,setJoiaCat]=useState('Todas')
+  const [joia,setJoia]=useState({i:0,prev:null,n:0})
+  const [joiasCfg,setJoiasCfg]=useState(DEFAULT_JOIAS)
+  const joiasAtivas=useMemo(()=>ordenaJoias((joiasCfg.itens||[]).filter(j=>j&&j.ativo!==false)),[joiasCfg])
+  const JOIAS_CATEGORIAS=useMemo(()=>['Todas',...JOIAS_CAT_ORDER.filter(c=>joiasAtivas.some(j=>j.categoria===c))],[joiasAtivas])
+  const joiasFiltradas=useMemo(()=>joiaCat==='Todas'?joiasAtivas:joiasAtivas.filter(j=>j.categoria===joiaCat),[joiaCat,joiasAtivas])
   const stripRef=useRef(null)
   const toque=useRef(null)
   useBrilhoVidro()
@@ -4681,6 +5033,15 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     const load=()=>carregarMesa().then(c=>{if(vivo)setCfg(c)})
     load()
     const t=setInterval(load,5*60*1000) // atualiza o conteúdo a cada 5 min
+    return()=>{vivo=false;clearInterval(t)}
+  },[])
+
+  // Catálogo de joias (banco) — recarrega a cada 5 min para refletir o ADM
+  useEffect(()=>{
+    let vivo=true
+    const load=()=>carregarJoias().then(c=>{if(vivo)setJoiasCfg(c)})
+    load()
+    const t=setInterval(load,5*60*1000)
     return()=>{vivo=false;clearInterval(t)}
   },[])
 
@@ -4700,6 +5061,9 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
   const irFoto=passo=>{ if(nFotos<2)return; setFoto(s=>{const c=s.i%nFotos;return{i:(c+passo+nFotos)%nFotos,prev:c,n:s.n+1}}) }
   const fotoEm=i=>setFoto(s=>{const c=nFotos?s.i%nFotos:0;return i===c?s:{i,prev:c,n:s.n+1}})
   const irInfo=passo=>{ if(nBanners<2)return; setInfo(s=>{const c=s.i%nBanners;return{i:(c+passo+nBanners)%nBanners,prev:c,n:s.n+1}}) }
+  const irJoia=passo=>{ const n=joiasFiltradas.length; if(n<1)return; setJoia(s=>({i:(((s.i+passo)%n)+n)%n,prev:s.i,n:s.n+1})) }
+  const joiaEm=i=>setJoia(s=>(i===s.i?s:{i,prev:s.i,n:s.n+1}))
+  const abrirJoias=()=>{setJoiaCat('Todas');setJoia({i:0,prev:null,n:0});setView('joias')}
 
   // Avanço automático: cada carrossel tem o seu relógio, que recomeça quando alguém toca
   useEffect(()=>{
@@ -4722,9 +5086,30 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
     el.scrollTo({left:Math.max(0,th.offsetLeft-(el.clientWidth-th.offsetWidth)/2),behavior:'smooth'})
   },[fCur,view,nFotos])
 
-  // Se a cliente parar no meio do agendamento, volta ao totem sozinho
+  // Carrossel de joias: avanço automático contínuo (vitrine de produtos)
+  const durJoia=5000
   useEffect(()=>{
-    if(view==='display')return
+    if(view!=='joias'||joiasFiltradas.length<2)return
+    const t=setTimeout(()=>irJoia(1),durJoia)
+    return()=>clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[view,joia.n,joiaCat])
+
+  // Miniaturas de joias acompanham o carrossel (rolagem contínua)
+  useEffect(()=>{
+    if(view!=='joias')return
+    const el=stripRef.current; if(!el)return
+    const n=joiasFiltradas.length; if(!n)return
+    const idx=((joia.i%n)+n)%n
+    const th=el.children[idx]; if(!th)return
+    el.scrollTo({left:Math.max(0,th.offsetLeft-(el.clientWidth-th.offsetWidth)/2),behavior:'smooth'})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[joia.n,view,joiaCat,joiasFiltradas.length])
+
+  // Se a cliente parar no meio do agendamento, volta ao totem sozinho
+  // (a vitrine de joias fica rodando: não volta sozinha)
+  useEffect(()=>{
+    if(view==='display'||view==='joias')return
     let t
     const reset=()=>{clearTimeout(t);t=setTimeout(voltarTotem,120000)}
     reset()
@@ -5080,6 +5465,81 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
       .tt-info-item.in{animation:tt-foto-in .5s ease both;}
       .tt-info-item.out{animation:none;opacity:0;}
     }
+
+    /* ── Marketplace de Joias ── */
+    .tt-joias{display:grid;min-height:0;
+      grid-template-columns:minmax(0,1.24fr) minmax(0,1fr);
+      grid-template-rows:auto minmax(0,1fr);
+      grid-template-areas:"head cats" "stage side";
+      column-gap:clamp(20px,2.8vw,44px);row-gap:clamp(10px,1.8vh,20px);}
+    .tt-jo-head{grid-area:head;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;}
+    .tt-jo-head .tt-brand-eyebrow{display:block;text-align:center;}
+    .tt-jo-title{font-family:'Noto Serif',serif;font-weight:600;font-size:clamp(30px,min(3.8vw,7vh),56px);line-height:.98;letter-spacing:.06em;text-transform:uppercase;color:var(--marrom);margin-top:.18em;}
+    .tt-jo-title span{background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;}
+    .tt-jo-cats{grid-area:cats;display:flex;gap:10px;flex-wrap:wrap;justify-content:center;align-content:center;align-items:center;}
+    .tt-jo-cat{border:1px solid var(--linha-forte);background:#fffdf9;color:var(--ink2);border-radius:999px;padding:11px 22px;font:700 clamp(13px,1.2vw,16px)/1 'Manrope',sans-serif;cursor:pointer;transition:.25s;white-space:nowrap;}
+    .tt-jo-cat.on{background:var(--dourado);color:#fff;border-color:transparent;box-shadow:0 6px 16px -6px rgba(184,134,47,.6);}
+    /* FOTO GRANDE — o produto em destaque */
+    .tt-jo-stage{grid-area:stage;position:relative;min-height:0;border-radius:clamp(22px,2.6vw,34px);overflow:hidden;background:#f1e7d8;
+      box-shadow:0 0 0 3px #fff,0 34px 70px -26px rgba(120,80,30,.5),0 6px 20px rgba(160,110,60,.14);touch-action:pan-y;isolation:isolate;cursor:pointer;}
+    .tt-jo-stage::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(154,125,86,.14);z-index:5;}
+    .tt-jo-photo-bg{position:absolute;inset:-8%;background-size:cover;background-position:center;filter:blur(26px) brightness(1.05) saturate(1.2);}
+    .tt-jo-veu{position:absolute;inset:0;background:radial-gradient(78% 88% at 50% 45%,rgba(251,248,243,.04),rgba(251,248,243,.42));}
+    .tt-jo-img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none;z-index:2;
+      animation:tt-foto-in .7s var(--saida) both,tt-foto-zoom 1.4s var(--saida) both;}
+    .tt-jo-img.tt-jo-out{z-index:1;animation:tt-foto-out .7s var(--saida) both;}
+    @keyframes tt-foto-out{from{opacity:1}to{opacity:0}}
+    .tt-jo-stage .tt-nav{width:64px;height:64px;margin-top:-32px;z-index:4;}
+    .tt-jo-esgotado{position:absolute;top:16px;left:16px;z-index:6;background:rgba(59,41,20,.82);color:#fff;font:800 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;letter-spacing:.14em;text-transform:uppercase;padding:9px 14px;border-radius:999px;backdrop-filter:blur(4px);}
+    .tt-thumb.esg{opacity:.4;}
+    .tt-thumb.esg::before{content:'✕';position:absolute;inset:0;z-index:2;display:grid;place-items:center;color:#fff;font-weight:800;font-size:18px;text-shadow:0 1px 3px rgba(0,0,0,.5);}
+    .tt-jo-prog{position:absolute;left:18px;right:18px;bottom:16px;height:4px;border-radius:3px;background:rgba(255,255,255,.55);overflow:hidden;z-index:4;}
+    .tt-jo-prog i{display:block;height:100%;background:var(--ouro);transform-origin:left center;animation:tt-prog linear both;}
+    /* COLUNA DIREITA — detalhes + miniaturas + ações */
+    .tt-jo-side{grid-area:side;display:flex;flex-direction:column;min-width:0;min-height:0;}
+    .tt-jo-det{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;animation:tt-foto-in .6s var(--saida) both;}
+    .tt-jo-tag{font:800 clamp(11px,1vw,13px)/1 'Manrope',sans-serif;letter-spacing:.34em;text-transform:uppercase;color:var(--ouro-txt);}
+    .tt-jo-nome{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(30px,min(3.6vw,6.4vh),54px);line-height:1.05;color:var(--marrom);margin:.26em 0 .14em;}
+    .tt-jo-preco{font-family:'Noto Serif',serif;font-weight:700;font-size:clamp(26px,min(3vw,5vh),44px);background:var(--dourado);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:.5em;}
+    .tt-jo-desc{font:400 clamp(15px,1.4vw,21px)/1.6 'Manrope',sans-serif;color:var(--ink2);margin:0 auto 1.2em;max-width:46ch;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden;}
+    .tt-jo-selo{display:inline-flex;align-items:center;gap:8px;align-self:center;color:var(--ouro-txt);font:700 clamp(12px,1.05vw,14px)/1 'Manrope',sans-serif;background:#fffdf9;border:1px solid var(--linha);border-radius:999px;padding:9px 16px;}
+    .tt-jo-selo svg{color:var(--ouro);}
+    .tt-jo-thumbs{display:flex;align-items:center;min-width:0;margin-top:auto;padding-top:clamp(12px,2vh,20px);}
+    .tt-jo-thumbs .tt-thumbstrip{justify-content:flex-start;}
+    .tt-joias .tt-acoes{display:flex;gap:clamp(10px,1.4vw,16px);margin-top:clamp(12px,1.8vh,18px);}
+    /* botão Voltar no rodapé esquerdo do tablet */
+    .tt-joias .tt-back{top:auto;bottom:max(16px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));}
+    /* foto ~5% menor para o botão Voltar não sobrepor */
+    .tt-joias .tt-jo-stage{margin-bottom:clamp(50px,7vh,72px);}
+    /* miniaturas maiores + barra de rolagem visível para navegar todas as peças */
+    .tt-joias .tt-thumbs{flex:0 0 auto;}
+    .tt-joias .tt-thumb{width:clamp(66px,6.6vw,92px);}
+    .tt-joias .tt-thumbstrip{-webkit-mask-image:none;mask-image:none;padding-bottom:14px;scrollbar-width:thin;scrollbar-color:var(--ouro-claro) rgba(154,125,86,.14);}
+    .tt-joias .tt-thumbstrip::-webkit-scrollbar{display:block;height:9px;}
+    .tt-joias .tt-thumbstrip::-webkit-scrollbar-track{background:rgba(154,125,86,.14);border-radius:9px;}
+    .tt-joias .tt-thumbstrip::-webkit-scrollbar-thumb{background:var(--ouro-claro);border-radius:9px;}
+    /* CTAs menores nesta tela */
+    .tt-joias .tt-acoes .tt-cta{flex:1;min-width:0;min-height:0;padding:clamp(9px,1.3vh,13px) clamp(12px,1.3vw,16px);border-radius:clamp(16px,2vw,22px);gap:clamp(9px,1.2vw,14px);}
+    .tt-joias .tt-acoes .tt-cta-ic{width:clamp(36px,4.6vh,46px);}
+    .tt-joias .tt-acoes .tt-cta-t1{font-size:clamp(15px,1.5vw,19px);letter-spacing:.04em;}
+    .tt-joias .tt-acoes .tt-cta-t2{font-size:clamp(11px,.95vw,13px);}
+    .tt-joias .tt-acoes .tt-cta-go{width:clamp(38px,4.8vh,48px);}
+    .tt-joias .tt-acoes .tt-pixbtn{padding:0 clamp(14px,1.6vw,20px) 0 clamp(8px,.9vw,12px);}
+    .tt-joias .tt-acoes .tt-pixbtn .ic{width:clamp(34px,4.4vh,44px);}
+    .tt-joias .tt-acoes .tt-pixbtn b{font-size:clamp(13px,1.2vw,16px);}
+    .tt-joias .tt-acoes .tt-pixbtn small{font-size:clamp(10.5px,.9vw,12px);}
+    @media (orientation:portrait){
+      .tt-joias{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1.15fr) auto;grid-template-areas:"head" "cats" "stage" "side";}
+      .tt-jo-cats{justify-content:center;}
+      .tt-jo-desc{-webkit-line-clamp:3;}
+    }
+    /* botão de entrada na vitrine */
+    .tt-vitrine .tt-acoes{flex-wrap:wrap;}
+    .tt-joiasbtn{flex:1 1 100%;display:flex;align-items:center;gap:13px;border:0;cursor:pointer;border-radius:clamp(16px,1.8vw,22px);padding:clamp(12px,1.5vh,18px) clamp(14px,1.6vw,20px);text-align:left;color:#fff;background:var(--dourado);box-shadow:0 14px 30px -12px rgba(184,134,47,.7);}
+    .tt-joiasbtn .ic{flex:0 0 auto;display:grid;place-items:center;}
+    .tt-joiasbtn b{display:block;font:800 clamp(14px,1.3vw,17px)/1.1 'Manrope',sans-serif;}
+    .tt-joiasbtn small{display:block;font:600 clamp(10px,.95vw,12px)/1.2 'Manrope',sans-serif;opacity:.9;margin-top:2px;}
+    .tt-joiasbtn-go{flex:0 0 auto;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;margin-left:auto;color:var(--marrom);}
   `
 
   // ── Pagar com Pix: QR + chave CNPJ + o que conferir no app do banco ──
@@ -5173,6 +5633,84 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
               {!loading&&<TtIco.seta/>}
             </button>
           </div>
+        </div>
+      </>
+    )
+  }
+
+  // ── Marketplace de Joias (vitrine de semijoias) ──
+  if(view==='joias'&&cfg.joiasAtivo!==false&&joiasAtivas.length>0){
+    const jc=joiasFiltradas
+    const nJ=jc.length
+    const jCur=nJ?((joia.i%nJ)+nJ)%nJ:0
+    const item=nJ?jc[jCur]:null
+    const jPrev=(joia.prev!=null&&joia.prev<nJ&&joia.prev!==jCur)?jc[joia.prev]:null
+    return(
+      <>
+        <style>{G}</style>
+        <style>{TOTEM_CSS}</style>
+        <div className="tt-wrap tt-joias">
+          <button className="tt-back vidro vidro-claro" onClick={voltarTotem}><TtIco.seta esq/> Voltar</button>
+
+          <header className="tt-jo-head tt-in" style={{'--d':'.05s'}}>
+            <div className="tt-brand-eyebrow">Semijoias folheadas · antialérgico</div>
+            <div className="tt-jo-title">Morgane <span>Joias</span></div>
+          </header>
+
+          <div className="tt-jo-cats tt-in" style={{'--d':'.1s'}}>
+            {JOIAS_CATEGORIAS.map(c=>(
+              <button key={c} className={'tt-jo-cat'+(c===joiaCat?' on':'')}
+                onClick={()=>{setJoiaCat(c);setJoia({i:0,prev:null,n:joia.n+1})}}>{c}</button>
+            ))}
+          </div>
+
+          {item?(
+            <section className="tt-jo-stage tt-in" style={{'--d':'.14s'}}
+              onPointerDown={e=>{toque.current=e.target.closest('button')?null:{x:e.clientX,y:e.clientY}}}
+              onPointerUp={e=>{const t=toque.current;toque.current=null;if(!t)return;const dx=e.clientX-t.x,dy=e.clientY-t.y;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy))irJoia(dx<0?1:-1)}}>
+              <div className="tt-jo-photo-bg" style={{backgroundImage:`url("${item.foto}")`}}/>
+              <div className="tt-jo-veu"/>
+              {jPrev&&<img key={'pv'+joia.n} className="tt-jo-img tt-jo-out" src={jPrev.foto} alt="" draggable={false}
+                onAnimationEnd={()=>setJoia(s=>s.prev==null?s:{...s,prev:null})}/>}
+              <img key={'cur'+item.slug} className="tt-jo-img" src={item.foto} alt={item.nome} draggable={false}/>
+              {item.qtd<=0&&<div className="tt-jo-esgotado">Esgotado</div>}
+              {nJ>1&&<>
+                <button className="tt-nav esq vidro vidro-claro" onClick={()=>irJoia(-1)} aria-label="Anterior"><TtIco.seta esq/></button>
+                <button className="tt-nav dir vidro vidro-claro" onClick={()=>irJoia(1)} aria-label="Próxima"><TtIco.seta/></button>
+                <div className="tt-count vidro vidro-claro" aria-hidden="true"><b>{dois(jCur+1)}</b> / {dois(nJ)}</div>
+                <div className="tt-jo-prog" aria-hidden="true"><i key={joia.n} style={{animationDuration:durJoia+'ms'}}/></div>
+              </>}
+            </section>
+          ):(
+            <section className="tt-jo-stage"><div className="tt-ph"><div className="i">💍</div><div>Nenhuma peça nesta categoria.</div></div></section>
+          )}
+
+          <aside className="tt-jo-side tt-in" style={{'--d':'.2s'}}>
+            {item&&(
+              <div className="tt-jo-det" key={'dt'+item.slug}>
+                <div className="tt-jo-tag">{item.categoria}</div>
+                <h2 className="tt-jo-nome">{item.nome}</h2>
+                <div className="tt-jo-preco">{fmtCurrency(item.preco)}</div>
+                <p className="tt-jo-desc">{item.descricao}</p>
+                <div className="tt-jo-selo"><TtIco.selo/> Folheada a ouro · processo antialérgico</div>
+              </div>
+            )}
+            <div className="tt-jo-thumbs">
+              <div className="tt-thumbstrip" ref={stripRef}>
+                {jc.map((j,i)=>(
+                  <button key={j.slug} className={'tt-thumb'+(i===jCur?' on':'')+(j.qtd<=0?' esg':'')} onClick={()=>joiaEm(i)} aria-label={j.nome}>
+                    <img src={j.foto} alt="" draggable={false}/>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="tt-acoes tt-acoes-joias">
+              <button className="tt-pixbtn vidro vidro-claro" onClick={()=>setView('pix')}>
+                <span className="ic"><TtIco.qr/></span>
+                <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
+              </button>
+            </div>
+          </aside>
         </div>
       </>
     )
@@ -5301,6 +5839,13 @@ function Mesa({onExit,salonName='Morgane Faoli Nail Style'}){
           <span className="ic"><TtIco.qr/></span>
           <span><b>Pagar com Pix</b><small>QR Code · chave CNPJ</small></span>
         </button>
+        {cfg.joiasAtivo!==false&&joiasAtivas.length>0&&(
+        <button className="tt-joiasbtn tt-in" style={{'--d':'.46s'}} onClick={abrirJoias}>
+          <span className="ic"><TtIco.joia/></span>
+          <span><b>Morgane Joias</b><small>Vitrine de semijoias</small></span>
+          <span className="tt-joiasbtn-go vidro vidro-claro"><TtIco.seta/></span>
+        </button>
+        )}
         </div>
       </div>
     </>
