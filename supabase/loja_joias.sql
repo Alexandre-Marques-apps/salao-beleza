@@ -217,3 +217,18 @@ grant execute on function public.loja_registrar_venda(jsonb) to service_role;
 grant execute on function public.loja_cancelar_venda(uuid, text) to service_role;
 grant execute on function public.loja_entrada_estoque(uuid, int, numeric, text, text) to service_role;
 grant execute on function public.loja_ajustar_estoque(uuid, int, text, text) to service_role;
+
+-- ════════════════════════════════════════════════════════════════
+-- Migração "loja_joias_vitrine" (04/12/2026): a Loja de Joias passa a
+-- ser também a vitrine do totem e da aba Loja do app da cliente.
+-- ════════════════════════════════════════════════════════════════
+alter table public.loja_produtos
+  add column slug text,
+  add column foto text,
+  add column foto_path text,
+  add column descricao text,
+  add column vitrine boolean not null default true;   -- aparece no totem e na Loja do app da cliente
+create unique index loja_produtos_slug_unico on public.loja_produtos (slug) where slug is not null;
+-- Em seguida foram importadas as 37 peças de lib/joias-catalogo.js (slug, nome,
+-- categoria, preço, foto, descrição), com custo = preço ÷ 2 e a quantidade de
+-- cada uma lançada como entrada "Estoque inicial" (loja_entrada_estoque).
