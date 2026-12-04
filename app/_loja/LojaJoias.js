@@ -25,7 +25,8 @@ const FORMAS = [
 ]
 const ROT_FORMA = Object.fromEntries(FORMAS.map(f => [f.id, f.rot]))
 const FORMAS_RECEBER = FORMAS.filter(f => f.id !== 'a_receber')
-const CATEGORIAS = ['Anel', 'Brinco', 'Colar', 'Pulseira', 'Tornozeleira', 'Pingente', 'Conjunto', 'Piercing']
+// mesmas categorias (e ordem) da vitrine do totem e da Loja do app
+const CATEGORIAS = ['Anéis', 'Argolas', 'Brincos', 'Ear Cuffs', 'Colares', 'Pulseiras', 'Piercings', 'Pingentes', 'Tornozeleiras', 'Conjuntos']
 const MOTIVOS_AJUSTE = ['Contagem do estoque', 'Peça com defeito', 'Perda', 'Brinde']
 const ROT_MOV = { entrada: 'Entrada', venda: 'Venda', cancelamento: 'Venda cancelada — voltou', ajuste: 'Ajuste de contagem' }
 
@@ -113,6 +114,8 @@ const CSS = `
 .lj-prod .lj-row{border-top:none;flex:1;min-width:0;background:none!important;}
 .lj-prod:active{background:${C.surfaceLow};}
 @media(hover:hover) and (pointer:fine){.lj-prod:hover{background:${C.surfaceLow};}}
+.lj-foto{padding:0;overflow:hidden;background:#fff;}
+.lj-foto img{width:100%;height:100%;object-fit:cover;display:block;}
 .lj-ico{width:44px;height:44px;border-radius:13px;background:linear-gradient(145deg,${C.primaryPale},#fff);border:1px solid rgba(138,87,25,.12);display:flex;align-items:center;justify-content:center;font-family:'Noto Serif',serif;font-size:18px;font-weight:700;color:${C.primary};flex-shrink:0;}
 .lj-mid{flex:1;min-width:0;}
 .lj-nome{font-weight:700;font-size:14px;color:${C.onSurface};overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.35;word-break:break-word;}
@@ -164,6 +167,15 @@ const CSS = `
 .lj-acoes .btn{flex:1;min-width:130px;}
 .lj-ok{border:1px solid rgba(58,122,74,.25);color:${C.success};background:${C.successPale};}
 .lj-wa{font-size:11px;font-weight:700;color:${C.success};text-decoration:none;padding:6px 10px;border-radius:9px;background:${C.successPale};white-space:nowrap;}
+.lj-fotobox{display:flex;gap:14px;align-items:center;margin-top:4px;}
+.lj-fotobox .lj-ico{width:84px;height:84px;border-radius:16px;font-size:28px;}
+.lj-ta{width:100%;min-height:84px;padding:12px 14px;background:${C.surfaceLow};border:1px solid transparent;border-radius:12px;font-family:'Manrope',sans-serif;color:${C.onSurface};outline:none;resize:vertical;line-height:1.5;box-sizing:border-box;}
+.lj-ta:focus{background:${C.surfaceWhite};border-color:${C.primaryLight};box-shadow:0 0 0 3px rgba(226,181,105,.28);}
+.lj-chave{display:flex;align-items:center;gap:12px;padding:12px 14px;margin-top:14px;border-radius:14px;background:${C.surfaceLow};cursor:pointer;border:none;width:100%;text-align:left;font:inherit;color:inherit;}
+.lj-chave i{width:44px;height:26px;border-radius:13px;background:${C.surfaceMed};position:relative;flex-shrink:0;transition:background .2s;}
+.lj-chave i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2);transition:transform .2s var(--ease);}
+.lj-chave[aria-checked="true"] i{background:${C.primary};}
+.lj-chave[aria-checked="true"] i::after{transform:translateX(18px);}
 .lj-kpi-s{font-size:11px;color:${C.onSurfaceLow};margin-top:6px;font-weight:600;}
 /* celular: o "+ Nova venda" fica no botão flutuante; espaço no fim para ele não cobrir a última linha */
 @media(max-width:999px){.lj-novatop{display:none!important;}.lj{padding-bottom:84px;}.lj-mes{flex:1;justify-content:space-between;}}
@@ -203,7 +215,38 @@ function Janela({ titulo, sub, onClose, largo, children }) {
 const Rot = ({ c, htmlFor }) => <label className="lbl" htmlFor={htmlFor}>{c}</label>
 const Erro = ({ c }) => c ? <div className="alert alert-danger" role="alert">{c}</div> : null
 const Chip = ({ s }) => <span className="lj-chip" style={{ color: s.cor, background: s.bg }}>{s.t}</span>
-const Inicial = ({ p }) => <div className="lj-ico" aria-hidden="true">{(p.categoria || p.nome || '◆').trim().charAt(0).toUpperCase()}</div>
+const Inicial = ({ p }) => p.foto
+  ? <div className="lj-ico lj-foto" aria-hidden="true"><img src={p.foto} alt="" loading="lazy" /></div>
+  : <div className="lj-ico" aria-hidden="true">{(p.categoria || p.nome || '◆').trim().charAt(0).toUpperCase()}</div>
+
+// foto escolhida no celular → reduzida para 1100 px (JPEG) antes de enviar
+function reduzirFoto(file) {
+  return new Promise((ok, falha) => {
+    const r = new FileReader()
+    r.onerror = () => falha(new Error('leitura'))
+    r.onload = () => {
+      const img = new Image()
+      img.onerror = () => falha(new Error('imagem'))
+      img.onload = () => {
+        const k = Math.min(1, 1100 / img.width), w = Math.round(img.width * k), h = Math.round(img.height * k)
+        const c = document.createElement('canvas'); c.width = w; c.height = h
+        c.getContext('2d').drawImage(img, 0, 0, w, h)
+        ok(c.toDataURL('image/jpeg', 0.88))
+      }
+      img.src = r.result
+    }
+    r.readAsDataURL(file)
+  })
+}
+async function enviarFoto(file) {
+  try {
+    const dataUrl = await reduzirFoto(file)
+    const r = await fetch('/api/mesa-upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataUrl }) })
+    const j = await r.json().catch(() => ({}))
+    return j.ok ? { ok: true, url: j.url, path: j.path } : { ok: false, erro: j.erro || 'Não consegui enviar a foto.' }
+  } catch { return { ok: false, erro: 'Não consegui processar essa imagem.' } }
+}
+const apagarFoto = path => { if (path) fetch('/api/mesa-upload', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'delete', path }) }).catch(() => {}) }
 function CampoValor({ id, v, set, ph = '0,00' }) {
   return <input id={id} className="inp" inputMode="decimal" autoComplete="off" value={v} placeholder={ph} onChange={e => set(e.target.value)} />
 }
@@ -255,6 +298,7 @@ export default function LojaJoias({ toast2, clientes = [] }) {
   const abertos = d?.abertos || []
   const recebidos = d?.recebidos || []
   const taxas = d?.taxas || { debito: 0, credito_1x: 0, credito_parcelado: 0 }
+  const vitrine = d?.vitrine || { whatsapp: '' }
   const hj = hoje()
 
   const alertaEstoque = ativos.filter(p => p.quantidade <= p.estoque_minimo).length
@@ -305,6 +349,14 @@ export default function LojaJoias({ toast2, clientes = [] }) {
           onAbrir={p => setJanela({ tipo: 'detalhe', id: p.id })}
           onVender={p => abrirVenda(p)} />
       )}
+      {d && aba === 'estoque' && (
+        <Vitrine vitrine={vitrine} ocupado={ocupado} naVitrine={ativos.filter(p => p.vitrine !== false).length}
+          onSalvar={umaVez(async w => {
+            const x = await api('vitrine_salvar', { whatsapp: w })
+            if (!x.ok) { toast2(x.erro, false); return }
+            toast2('WhatsApp da vitrine salvo.'); carregar()
+          })} />
+      )}
       {d && aba === 'vendas' && <Vendas vendas={vendas} mes={mes} onAbrir={v => setJanela({ tipo: 'venda_ver', id: v.id })} onNova={() => abrirVenda()} />}
       {d && aba === 'receber' && (
         <AReceber abertos={abertos} recebidos={recebidos} mes={mes} hj={hj} ocupado={ocupado}
@@ -338,6 +390,8 @@ export default function LojaJoias({ toast2, clientes = [] }) {
           onSalvar={umaVez(async (dados, setErro) => {
             const x = await api('produto_salvar', dados)
             if (!x.ok) { setErro(x.erro); return }
+            // foto trocada: apaga a antiga do armazenamento (só as enviadas pelo ADM)
+            if (janela.p?.foto_path && janela.p.foto_path !== dados.foto_path) apagarFoto(janela.p.foto_path)
             depois(dados.id ? 'Peça atualizada.' : 'Peça cadastrada no estoque.')
           })} />
       )}
@@ -459,12 +513,17 @@ function Estoque({ produtos, busca, setBusca, filtro, setFiltro, cat, setCat, on
                 <div className="lj-mid">
                   <div className="lj-nome">{p.nome}</div>
                   <div className="lj-sub">{[p.categoria, p.codigo && `cód. ${p.codigo}`].filter(Boolean).join(' · ') || 'Sem categoria'}</div>
-                  <div style={{ marginTop: 6 }}>{p.ativo ? <Chip s={s} /> : <Chip s={{ t: 'Arquivada', cor: C.onSurfaceLow, bg: C.surfaceLow }} />}</div>
+                  <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {p.ativo ? <Chip s={s} /> : <Chip s={{ t: 'Arquivada', cor: C.onSurfaceLow, bg: C.surfaceLow }} />}
+                    {p.ativo && p.vitrine === false && <Chip s={{ t: 'Fora da vitrine', cor: C.onSurfaceLow, bg: C.surfaceLow }} />}
+                  </div>
                 </div>
                 <div className="lj-val">{brl(p.preco)}<small>lucro {brl(Number(p.preco) - Number(p.custo))}</small></div>
               </button>
-              {p.ativo && p.quantidade > 0 && (
+              {p.ativo && p.quantidade > 0 ? (
                 <button className="btn btn-sm btn-ghost" style={{ marginRight: 12, border: `1px solid ${C.primaryLight}` }} onClick={() => onVender(p)} aria-label={`Vender ${p.nome}`}>Vender</button>
+              ) : (
+                <span className="btn btn-sm" aria-hidden="true" style={{ marginRight: 12, visibility: 'hidden' }}>Vender</span>
               )}
             </div>
           )
@@ -484,14 +543,21 @@ function DetalheProduto({ p, ocupado, onClose, onVender, onEntrada, onAjuste, on
   const s = situacao(p)
   return (
     <Janela titulo={p.nome} sub={[p.categoria, p.codigo && `cód. ${p.codigo}`].filter(Boolean).join(' · ')} onClose={onClose}>
-      <div style={{ marginTop: 4 }}>{p.ativo ? <Chip s={s} /> : <Chip s={{ t: 'Arquivada', cor: C.onSurfaceLow, bg: C.surfaceLow }} />}</div>
+      <div className="lj-fotobox">
+        <Inicial p={p} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+          {p.ativo ? <Chip s={s} /> : <Chip s={{ t: 'Arquivada', cor: C.onSurfaceLow, bg: C.surfaceLow }} />}
+          {p.ativo && <Chip s={p.vitrine === false ? { t: 'Fora da vitrine', cor: C.onSurfaceLow, bg: C.surfaceLow } : { t: 'Na vitrine do totem e do app', cor: C.primary, bg: C.primaryPale }} />}
+        </div>
+      </div>
+      {p.descricao && <div className="lj-dica" style={{ marginTop: 12 }}>{p.descricao}</div>}
       <div className="lj-info" style={{ marginTop: 14 }}>
         <div><span>Preço</span><b>{brl(p.preco)}</b></div>
         <div><span>Custo médio</span><b>{brl(p.custo)}</b></div>
         <div><span>Lucro / peça</span><b style={{ color: C.success }}>{brl(p.preco - p.custo)}</b></div>
         <div><span>Margem</span><b>{pctFmt(margem(p.preco, p.custo))}</b></div>
         <div><span>Em estoque</span><b>{p.quantidade}</b></div>
-        <div><span>Avisar com</span><b>{p.estoque_minimo} ou menos</b></div>
+        <div><span>Avisar</span><b>{p.estoque_minimo > 0 ? `com ${p.estoque_minimo} ou menos` : 'ao esgotar'}</b></div>
       </div>
       <div className="lj-acoes">
         {p.ativo && p.quantidade > 0 && <button className="btn btn-primary" onClick={onVender}>Vender</button>}
@@ -525,26 +591,62 @@ function DetalheProduto({ p, ocupado, onClose, onVender, onEntrada, onAjuste, on
 function FormProduto({ p, categorias, ocupado, onClose, onSalvar }) {
   const [f, setF] = useState(() => ({
     nome: p?.nome || '', codigo: p?.codigo || '', categoria: p?.categoria || '',
-    preco: paraDinheiro(p?.preco), custo: paraDinheiro(p?.custo), estoque_minimo: String(p?.estoque_minimo ?? 1), quantidade_inicial: '',
+    preco: paraDinheiro(p?.preco), custo: paraDinheiro(p?.custo), estoque_minimo: String(p?.estoque_minimo ?? 0), quantidade_inicial: '',
+    descricao: p?.descricao || '', vitrine: p ? p.vitrine !== false : true, foto: p?.foto || '', foto_path: p?.foto_path || '',
   }))
   const [erro, setErro] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const arquivo = useRef(null)
+  const enviadas = useRef([]) // fotos enviadas nesta janela e não usadas: apagar ao sair
   const campo = k => v => { setF(x => ({ ...x, [k]: v })); setErro('') }
   const preco = valor(f.preco), custo = valor(f.custo)
+  const cats = [...new Set([...categorias, f.categoria].filter(Boolean))]
+
+  const escolherFoto = async e => {
+    const file = e.target.files?.[0]; e.target.value = ''
+    if (!file) return
+    setEnviando(true); setErro('')
+    const r = await enviarFoto(file)
+    setEnviando(false)
+    if (!r.ok) return setErro(r.erro)
+    enviadas.current.push(r.path)
+    setF(x => ({ ...x, foto: r.url, foto_path: r.path }))
+  }
+  const fechar = () => { enviadas.current.forEach(apagarFoto); onClose() }
   const salvar = () => {
+    if (enviando) return
     if (!f.nome.trim()) return setErro('Informe o nome da peça.')
     if (!(preco > 0)) return setErro('Informe o preço de venda.')
     if (Number.isNaN(custo) || custo < 0) return setErro('Custo inválido.')
-    onSalvar({ id: p?.id, nome: f.nome, codigo: f.codigo, categoria: f.categoria, preco, custo, estoque_minimo: Number(f.estoque_minimo || 0), quantidade_inicial: p ? 0 : Number(f.quantidade_inicial || 0) }, setErro)
+    // fotos enviadas e trocadas de novo antes de salvar não ficam sobrando
+    enviadas.current.filter(x => x !== f.foto_path).forEach(apagarFoto)
+    enviadas.current = enviadas.current.filter(x => x === f.foto_path) // se salvar der certo, a janela fecha sem apagar
+    onSalvar({
+      id: p?.id, nome: f.nome, codigo: f.codigo, categoria: f.categoria, preco, custo, estoque_minimo: Number(f.estoque_minimo || 0),
+      quantidade_inicial: p ? 0 : Number(f.quantidade_inicial || 0), descricao: f.descricao, vitrine: f.vitrine, foto: f.foto, foto_path: f.foto_path,
+    }, setErro)
   }
   return (
-    <Janela titulo={p ? 'Editar peça' : 'Nova peça'} onClose={onClose}>
+    <Janela titulo={p ? 'Editar peça' : 'Nova peça'} onClose={fechar}>
+      <div className="lj-fotobox">
+        <Inicial p={{ ...f, foto: f.foto }} />
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+          <button className="btn btn-ghost btn-sm" style={{ border: `1px solid ${C.primaryLight}` }} disabled={enviando} onClick={() => arquivo.current?.click()}>
+            {enviando ? 'Enviando foto…' : f.foto ? 'Trocar foto' : '+ Foto da peça'}
+          </button>
+          {f.foto && !enviando && <button className="btn btn-ghost btn-sm" style={{ color: C.onSurfaceLow }} onClick={() => setF(x => ({ ...x, foto: '', foto_path: '' }))}>Tirar foto</button>}
+        </div>
+        <input ref={arquivo} type="file" accept="image/*" onChange={escolherFoto} style={{ display: 'none' }} aria-label="Foto da peça" />
+      </div>
       <Rot c="Nome da peça" htmlFor="lj-nome" />
-      <input id="lj-nome" className="inp" value={f.nome} onChange={e => campo('nome')(e.target.value)} placeholder="Ex.: Brinco argola dourada" maxLength={80} />
+      <input id="lj-nome" className="inp" value={f.nome} onChange={e => campo('nome')(e.target.value)} placeholder="Ex.: Brinco Argola Dourada" maxLength={80} />
       <div className="lj-grid2">
         <div>
           <Rot c="Categoria" htmlFor="lj-cat" />
-          <input id="lj-cat" className="inp" list="lj-cats" value={f.categoria} onChange={e => campo('categoria')(e.target.value)} placeholder="Ex.: Brinco" maxLength={40} />
-          <datalist id="lj-cats">{categorias.map(c => <option key={c} value={c} />)}</datalist>
+          <select id="lj-cat" className="sel" value={f.categoria} onChange={e => campo('categoria')(e.target.value)}>
+            <option value="">Escolha…</option>
+            {cats.map(c => <option key={c} value={c}>{c}</option>)}
+          </select>
         </div>
         <div>
           <Rot c="Código (opcional)" htmlFor="lj-cod" />
@@ -571,13 +673,39 @@ function FormProduto({ p, categorias, ocupado, onClose, onSalvar }) {
         )}
         <div>
           <Rot c="Avisar quando tiver" htmlFor="lj-min" />
-          <CampoInteiro id="lj-min" v={f.estoque_minimo} set={campo('estoque_minimo')} ph="1" />
+          <CampoInteiro id="lj-min" v={f.estoque_minimo} set={campo('estoque_minimo')} ph="0" />
         </div>
       </div>
+      <Rot c="Descrição (aparece na vitrine)" htmlFor="lj-desc-p" />
+      <textarea id="lj-desc-p" className="lj-ta" value={f.descricao} onChange={e => campo('descricao')(e.target.value)} maxLength={1000} placeholder="Material, medidas, detalhes…" />
+      <button type="button" role="switch" aria-checked={f.vitrine} className="lj-chave" onClick={() => setF(x => ({ ...x, vitrine: !x.vitrine }))}>
+        <i aria-hidden="true" />
+        <span><b style={{ fontSize: 13 }}>Mostrar na vitrine</b><span className="lj-sub" style={{ display: 'block' }}>Totem e aba Loja do app da cliente. Esgotada aparece com o selo "Esgotado".</span></span>
+      </button>
       {p && <div className="lj-dica">A quantidade em estoque muda por <b>Entrada</b>, <b>venda</b> ou <b>Ajustar contagem</b> — assim fica tudo no histórico.</div>}
       <Erro c={erro} />
-      <button className="btn btn-primary" style={{ width: '100%', marginTop: 20, padding: 14 }} disabled={ocupado} onClick={salvar}>{ocupado ? 'Salvando…' : p ? 'Salvar alterações' : 'Cadastrar peça'}</button>
+      <button className="btn btn-primary" style={{ width: '100%', marginTop: 20, padding: 14 }} disabled={ocupado || enviando} onClick={salvar}>{ocupado ? 'Salvando…' : p ? 'Salvar alterações' : 'Cadastrar peça'}</button>
     </Janela>
+  )
+}
+
+// WhatsApp para reservas pela vitrine (Loja do app da cliente)
+function Vitrine({ vitrine, naVitrine, ocupado, onSalvar }) {
+  const [w, setW] = useState(vitrine.whatsapp || '')
+  useEffect(() => { setW(vitrine.whatsapp || '') }, [vitrine.whatsapp])
+  return (
+    <div className="card">
+      <div className="card-hd"><span className="ch">Vitrine</span><span className="lj-sub" style={{ marginTop: 0 }}>{naVitrine} peça{naVitrine === 1 ? '' : 's'} no totem e no app</span></div>
+      <div style={{ padding: '0 22px 22px' }}>
+        <div className="lj-dica" style={{ marginTop: 0 }}>A vitrine mostra o estoque daqui: vendeu a última unidade, aparece <b>Esgotado</b> sozinho (atualiza em até 5 minutos). Para ligar ou desligar a vitrine no totem, use a aba <b>Totem / Mesa</b>.</div>
+        <Rot c="WhatsApp para reservas (app da cliente)" htmlFor="lj-wa" />
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+          <input id="lj-wa" className="inp" style={{ flex: 1, minWidth: 180 }} type="tel" inputMode="tel" value={w} onChange={e => setW(e.target.value)} placeholder="(41) 98494-2166" maxLength={20} />
+          <button className="btn btn-primary" disabled={ocupado} onClick={() => onSalvar(w)}>Salvar</button>
+        </div>
+        <div className="lj-dica">Em branco, o botão usa o WhatsApp padrão da Morgane.</div>
+      </div>
+    </div>
   )
 }
 

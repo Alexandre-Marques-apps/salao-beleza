@@ -22,6 +22,9 @@ const inteiro = v => { const n = Number(v); return Number.isInteger(n) ? n : NaN
 const dataOk = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !Number.isNaN(Date.parse(s))
 const uuidOk = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''))
 const pct = v => { const n = dinheiro(v); return Number.isFinite(n) && n >= 0 && n < 30 ? n : NaN }
+// foto da peça: as do catálogo original (/joias/...) ou as enviadas pelo ADM (Storage, pasta fotos/)
+const FOTO_OK = /^(\/joias\/[\w.-]+|https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/mesa\/fotos\/[\w.-]+)$/
+const CAMINHO_OK = /^fotos\/[\w.-]+$/
 
 // erro do banco → mensagem para quem está usando
 function traduz(e) {
@@ -52,6 +55,11 @@ function traduz(e) {
   return 'Não foi possível concluir. Tente novamente.'
 }
 
+async function lerVitrine(supabase) {
+  const { data } = await supabase.from('salon_settings').select('value').eq('key', 'loja_vitrine').maybeSingle()
+  try { return { whatsapp: '', ...(data?.value ? JSON.parse(data.value) : {}) } } catch { return { whatsapp: '' } }
+}
+
 async function lerTaxas(supabase) {
   const { data } = await supabase.from('salon_settings').select('value').eq('key', 'loja_taxas').maybeSingle()
   try { return { ...TAXAS_PADRAO, ...(data?.value ? JSON.parse(data.value) : {}) } } catch { return { ...TAXAS_PADRAO } }
@@ -63,7 +71,7 @@ const acoes = {
   async dados(sb, b) {
     const de = dataOk(b.de) ? b.de : null, ate = dataOk(b.ate) ? b.ate : null
     if (!de || !ate || de > ate) return erro('Período inválido.')
-    const [prods, vendas, abertos, recebidos, taxas] = await Promise.all([
+    const [prods, vendas, abertos, recebidos, taxas, vitrine] = await Promise.all([
       sb.from('loja_produtos').select('*').order('nome'),
       sb.from('loja_vendas').select('*, itens:loja_venda_itens(*), recebiveis:loja_recebiveis(*)').gte('data', de).lte('data', ate)
         .order('data', { ascending: false }).order('criado_em', { ascending: false }),
@@ -72,10 +80,11 @@ const acoes = {
       sb.from('loja_recebiveis').select('*, venda:loja_vendas(cliente_nome,cliente_telefone,data,total,parcelas)')
         .gte('pago_em', de).lte('pago_em', ate).order('pago_em', { ascending: false }),
       lerTaxas(sb),
+      lerVitrine(sb),
     ])
     const falha = [prods, vendas, abertos, recebidos].find(r => r.error)
     if (falha) return erro('Não consegui carregar a loja. Tente de novo.', 500)
-    return json({ ok: true, produtos: prods.data, vendas: vendas.data, abertos: abertos.data, recebidos: recebidos.data, taxas })
+    return json({ ok: true, produtos: prods.data, vendas: vendas.data, abertos: abertos.data, recebidos: recebidos.data, taxas, vitrine })
   },
 
   async produto_salvar(sb, b, quem) {
@@ -84,7 +93,13 @@ const acoes = {
     if (!nome) return erro('Informe o nome da peça.')
     if (!(custo >= 0) || !(preco >= 0)) return erro('Custo e preço precisam ser valores válidos.')
     if (!(minimo >= 0 && minimo <= 999)) return erro('Estoque mínimo inválido.')
-    const linha = { nome, codigo, categoria, custo, preco, estoque_minimo: minimo, atualizado_em: new Date().toISOString() }
+    const foto = texto(b.foto, 400) || null, foto_path = texto(b.foto_path, 120) || null
+    if (foto && !FOTO_OK.test(foto)) return erro('Foto inválida. Envie a foto de novo.')
+    if (foto_path && !CAMINHO_OK.test(foto_path)) return erro('Foto inválida. Envie a foto de novo.')
+    const linha = {
+      nome, codigo, categoria, custo, preco, estoque_minimo: minimo, atualizado_em: new Date().toISOString(),
+      foto, foto_path, descricao: texto(b.descricao, 1000) || null, vitrine: b.vitrine !== false,
+    }
     if (b.id) {
       if (!uuidOk(b.id)) return erro('Peça inválida.')
       const { data, error } = await sb.from('loja_produtos').update(linha).eq('id', b.id).select()
@@ -194,6 +209,13 @@ const acoes = {
     if (Object.values(t).some(Number.isNaN)) return erro('As taxas precisam estar entre 0% e 30%.')
     const { error } = await sb.from('salon_settings').upsert({ key: 'loja_taxas', value: JSON.stringify(t), updated_at: new Date().toISOString() })
     return error ? erro(traduz(error)) : json({ ok: true, taxas: t })
+  },
+
+  async vitrine_salvar(sb, b) {
+    const dig = String(b.whatsapp ?? '').replace(/\D/g, '')
+    if (dig && (dig.length < 10 || dig.length > 13)) return erro('WhatsApp inválido. Use DDD + número.')
+    const { error } = await sb.from('salon_settings').upsert({ key: 'loja_vitrine', value: JSON.stringify({ whatsapp: dig }), updated_at: new Date().toISOString() })
+    return error ? erro(traduz(error)) : json({ ok: true, vitrine: { whatsapp: dig } })
   },
 
   async historico(sb, b) {
