@@ -1,6 +1,7 @@
 'use client'
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react'
 import { PIX, pixConferido } from '../lib/pix.js'
+import LojaJoias from './_loja/LojaJoias.js'
 import { JOIAS } from '../lib/joias-catalogo.js'
 const JOIAS_CAT_ORDER=['Anéis','Argolas','Brincos','Ear Cuffs','Colares','Pulseiras','Piercings','Pingentes','Tornozeleiras','Conjuntos']
 
@@ -624,7 +625,9 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
   const [periodoIni,setPeriodoIni]=useState(()=>{const d=new Date();return new Date(d.getFullYear(),d.getMonth(),1).toISOString().slice(0,10)})
   const [periodoFim,setPeriodoFim]=useState(()=>todayISO())
 
-  const toast2=(m,ok=true)=>{setToast({m,ok});setTimeout(()=>setToast(null),3200)}
+  // um aviso novo reinicia o tempo (antes, o cronômetro do aviso anterior apagava o novo antes da hora)
+  const toastTimer=useRef(null)
+  const toast2=(m,ok=true)=>{clearTimeout(toastTimer.current);setToast({m,ok});toastTimer.current=setTimeout(()=>setToast(null),3200)}
   const F=k=>v=>setForm(f=>({...f,[k]:v}))
   const closeM=()=>{setModal(null);setFerr('')}
   const openM=(t,d={})=>{setForm({...d});setModal(t);setFerr('')}
@@ -1159,6 +1162,7 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
     {id:'profissionais',label:'Profissionais',icon:'✦'},
     {id:'servicos',label:'Serviços',icon:'◈'},
     {id:'financeiro',label:'Financeiro',icon:'◎'},
+    {id:'loja',label:'Loja de Joias',icon:'💎'},
     {id:'funcionamento',label:'Funcionamento',icon:'🕐'},
     {id:'portal',label:'Portal / Conteúdo',icon:'📣'},
     {id:'mesa',label:'Totem / Mesa',icon:'🖥'},
@@ -1182,6 +1186,8 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
         .fab{position:fixed;bottom:28px;right:28px;z-index:50;display:flex;align-items:center;gap:9px;padding:14px 22px;background:linear-gradient(135deg,${T.primary},${T.primaryLight});border:none;border-radius:14px;font-family:'Manrope';font-size:13px;font-weight:700;color:white;cursor:pointer;box-shadow:0 6px 32px rgba(119,90,25,.3),0 2px 8px rgba(119,90,25,.15);transition:all .2s;}
         .fab:hover{filter:brightness(1.08);transform:translateY(-2px);box-shadow:0 10px 40px rgba(119,90,25,.38);}
         @media(min-width:1000px){.fab{display:none;}}
+        /* celular: a data por extenso não cabe ao lado do "Atualizar" e empurrava a tela para o lado */
+        @media(max-width:640px){.tb-data{display:none;}.topbar{padding:0 16px;}}
       `}</style>
 
       <div className={`ov${sb?' open':''}`} onClick={()=>setSb(false)}/>
@@ -1233,7 +1239,7 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
             <span className="topbar-title">{navItems.find(n=>n.id===tab)?.label}</span>
           </div>
           <div style={{display:'flex',alignItems:'center',gap:10}}>
-            <div style={{padding:'6px 14px',background:T.surfaceLow,borderRadius:20,fontSize:11,fontWeight:600,color:T.onSurfaceMed,whiteSpace:'nowrap'}}>
+            <div className="tb-data" style={{padding:'6px 14px',background:T.surfaceLow,borderRadius:20,fontSize:11,fontWeight:600,color:T.onSurfaceMed,whiteSpace:'nowrap'}}>
               {new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long'})}
             </div>
             <button onClick={()=>load()} className="btn btn-ghost" style={{fontSize:16,padding:'8px 14px'}} title="Atualizar dados">↻ Atualizar</button>
@@ -1880,6 +1886,10 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
             <PortalAdmin toast2={toast2}/>
           </div>)}
 
+          {tab==='loja'&&(<div className="au">
+            <LojaJoias toast2={toast2} clientes={clients}/>
+          </div>)}
+
           {tab==='mesa'&&(<div className="au">
             <MesaAdmin toast2={toast2} onMesa={onMesa}/>
           </div>)}
@@ -1901,10 +1911,10 @@ function Admin({onLogout,onMesa,salonName='Morgane Faoli Nail Style',adminName='
         </div>
       </div>
 
-      {/* FAB mobile */}
-      <button className="fab" onClick={()=>openM('ag',{client_name:'',service_name:'',professional_name:'',dmy:agDate,time:'',profFix:false})}>
+      {/* FAB mobile (na Loja de Joias o botão flutuante é "Nova venda") */}
+      {tab!=='loja'&&<button className="fab" onClick={()=>openM('ag',{client_name:'',service_name:'',professional_name:'',dmy:agDate,time:'',profFix:false})}>
         + Novo Agendamento
-      </button>
+      </button>}
 
       {/* ══ MODAIS ══ */}
 
