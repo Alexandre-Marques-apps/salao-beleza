@@ -21,7 +21,7 @@ const FORMAS = [
   { id: 'dinheiro', rot: 'Dinheiro' },
   { id: 'debito', rot: 'Débito' },
   { id: 'credito', rot: 'Crédito' },
-  { id: 'a_receber', rot: 'A receber' },
+  { id: 'a_receber', rot: 'Crediário' },
 ]
 const ROT_FORMA = Object.fromEntries(FORMAS.map(f => [f.id, f.rot]))
 const FORMAS_RECEBER = FORMAS.filter(f => f.id !== 'a_receber')
@@ -176,6 +176,15 @@ const CSS = `
 .lj-chave i::after{content:'';position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.2);transition:transform .2s var(--ease);}
 .lj-chave[aria-checked="true"] i{background:${C.primary};}
 .lj-chave[aria-checked="true"] i::after{transform:translateX(18px);}
+.lj-opcoes{display:flex;flex-direction:column;gap:8px;}
+.lj-opcao{display:flex;flex-direction:column;gap:3px;text-align:left;padding:12px 14px;border-radius:12px;border:1.5px solid ${C.surfaceMed};background:${C.surfaceWhite};font-family:'Manrope',sans-serif;cursor:pointer;color:${C.onSurface};}
+.lj-opcao b{font-size:13px;}
+.lj-opcao span{font-size:12px;color:${C.onSurfaceLow};}
+.lj-opcao.on{border-color:${C.primary};background:${C.primaryPale};}
+.lj-plano{margin-top:12px;border:1px solid ${C.surfaceLow};border-radius:14px;overflow:hidden;max-height:300px;overflow-y:auto;overscroll-behavior:contain;}
+.lj-plano-l{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:6px;padding:8px 12px;font-size:12.5px;border-top:1px solid ${C.surfaceLow};text-align:right;}
+.lj-plano-l>*:first-child{text-align:left;font-weight:600;}
+.lj-plano-h{background:${C.surfaceLow};font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:${C.onSurfaceLow};border-top:none;position:sticky;top:0;}
 .lj-kpi-s{font-size:11px;color:${C.onSurfaceLow};margin-top:6px;font-weight:600;}
 /* celular: o "+ Nova venda" fica no botão flutuante; espaço no fim para ele não cobrir a última linha */
 @media(max-width:999px){.lj-novatop{display:none!important;}.lj{padding-bottom:84px;}.lj-mes{flex:1;justify-content:space-between;}}
@@ -299,12 +308,21 @@ export default function LojaJoias({ toast2, clientes = [] }) {
   const recebidos = d?.recebidos || []
   const taxas = d?.taxas || { debito: 0, credito_1x: 0, credito_parcelado: 0 }
   const vitrine = d?.vitrine || { whatsapp: '' }
+  const crediarios = d?.crediarios || []
   const hj = hoje()
 
   const alertaEstoque = ativos.filter(p => p.quantidade <= p.estoque_minimo).length
-  const vencidas = abertos.filter(r => r.vencimento < hj).length
+  const vencidas = new Set(abertos.filter(r => r.vencimento < hj).map(r => r.venda?.crediario_id || r.venda_id)).size // crediários em atraso
 
-  const abrirVenda = (prod) => setJanela({ tipo: 'venda', inicial: prod ? [prod] : [] })
+  const abrirVenda = (prod, credFixo = null) => setJanela({ tipo: 'venda', inicial: prod ? [prod] : [], credFixo })
+  // depois de receber/desfazer dentro do crediário, volta para ele (se ainda estiver aberto)
+  const receberMes = (c, m, volta) => setJanela({ tipo: 'receber_mes', c, m, volta })
+  const desfazerMes = umaVez(async (credId, mesRef, volta) => {
+    const x = await api('desfazer_mes', { crediario_id: credId, mes: mesRef })
+    if (!x.ok) { toast2(x.erro, false); return }
+    toast2('Recebimento desfeito. A parcela voltou para "em aberto".')
+    if (volta) setJanela(volta); carregar()
+  })
   const fechar = () => setJanela(null)
   const depois = (msg) => { fechar(); if (msg) toast2(msg); carregar() }
 
@@ -327,7 +345,7 @@ export default function LojaJoias({ toast2, clientes = [] }) {
         {[
           ['estoque', 'Estoque', alertaEstoque, 'amb'],
           ['vendas', 'Vendas', 0],
-          ['receber', 'A receber', vencidas, ''],
+          ['receber', 'Crediário', vencidas, ''],
           ['financas', 'Finanças', 0],
         ].map(([id, rot, n, cls]) => (
           <button key={id} role="tab" aria-selected={aba === id} className={aba === id ? 'on' : ''} onClick={() => setAba(id)}>
@@ -359,13 +377,10 @@ export default function LojaJoias({ toast2, clientes = [] }) {
       )}
       {d && aba === 'vendas' && <Vendas vendas={vendas} mes={mes} onAbrir={v => setJanela({ tipo: 'venda_ver', id: v.id })} onNova={() => abrirVenda()} />}
       {d && aba === 'receber' && (
-        <AReceber abertos={abertos} recebidos={recebidos} mes={mes} hj={hj} ocupado={ocupado}
-          onReceber={r => setJanela({ tipo: 'receber', r })}
-          onDesfazer={umaVez(async r => {
-            const x = await api('desfazer_recebimento', { id: r.id })
-            if (!x.ok) { toast2(x.erro, false); return }
-            toast2('Recebimento desfeito. A parcela voltou para "em aberto".'); carregar()
-          })} />
+        <Crediarios crediarios={crediarios} abertos={abertos} recebidos={recebidos} mes={mes} hj={hj} ocupado={ocupado}
+          onAbrir={c => setJanela({ tipo: 'cred', id: c.id })}
+          onReceberMes={(c, m) => receberMes(c, m, null)}
+          onDesfazerMes={(credId, m) => desfazerMes(credId, m, null)} />
       )}
       {d && aba === 'financas' && (
         <Financas vendas={vendas} recebidos={recebidos} abertos={abertos} produtos={ativos} mes={mes} taxas={taxas} ocupado={ocupado}
@@ -381,8 +396,12 @@ export default function LojaJoias({ toast2, clientes = [] }) {
 
       {/* ── janelas ── */}
       {janela?.tipo === 'venda' && (
-        <NovaVenda ativos={ativos} inicial={janela.inicial} clientes={clientes} taxas={taxas} onClose={fechar}
-          onFeita={(r) => depois(r.repetida ? 'Essa venda já estava registrada (não foi lançada em dobro).' : 'Venda registrada! O estoque já foi atualizado.')}
+        <NovaVenda ativos={ativos} inicial={janela.inicial} clientes={clientes} taxas={taxas} crediarios={crediarios} credFixo={janela.credFixo}
+          onClose={() => janela.credFixo ? setJanela({ tipo: 'cred', id: janela.credFixo.id }) : fechar()}
+          onFeita={(r) => {
+            const msg = r.repetida ? 'Essa venda já estava registrada (não foi lançada em dobro).' : janela.credFixo ? 'Peças incluídas no crediário! O estoque já foi atualizado.' : 'Venda registrada! O estoque já foi atualizado.'
+            if (janela.credFixo) { setJanela({ tipo: 'cred', id: janela.credFixo.id }); toast2(msg); carregar() } else depois(msg)
+          }}
           onRecarregar={() => carregar()} />
       )}
       {janela?.tipo === 'produto' && (
@@ -439,12 +458,30 @@ export default function LojaJoias({ toast2, clientes = [] }) {
             })} />
         )
       })()}
-      {janela?.tipo === 'receber' && (
-        <Receber r={janela.r} ocupado={ocupado} onClose={fechar}
+      {janela?.tipo === 'cred' && (() => {
+        const c = crediarios.find(x => x.id === janela.id)
+        if (!c) return null // quitado ou sem compras: sai da lista de ativos
+        const volta = { tipo: 'cred', id: c.id }
+        return (
+          <VerCrediario c={c} hj={hj} ocupado={ocupado} onClose={fechar}
+            onIncluir={() => abrirVenda(null, c)}
+            onReceberMes={(cr, m) => receberMes(cr, m, volta)}
+            onDesfazerMes={(credId, m) => desfazerMes(credId, m, volta)}
+            onCancelarCompra={umaVez(async (v, setErro) => {
+              const x = await api('cancelar_venda', { id: v.id })
+              if (!x.ok) { setErro(x.erro); return }
+              toast2('Compra cancelada. As peças voltaram para o estoque.'); carregar()
+            })} />
+        )
+      })()}
+      {janela?.tipo === 'receber_mes' && (
+        <ReceberMes c={janela.c} m={janela.m} ocupado={ocupado} onClose={() => setJanela(janela.volta)}
           onSalvar={umaVez(async (dados, setErro) => {
-            const x = await api('receber', dados)
+            const x = await api('receber_mes', dados)
             if (!x.ok) { setErro(x.erro); return }
-            depois('Recebimento registrado.')
+            const quitou = resumoCred(janela.c, hj).saldo - Number(x.valor || 0) <= 0.005
+            toast2(quitou ? 'Recebido! Crediário quitado. 🎉' : 'Recebimento registrado.')
+            setJanela(quitou ? null : janela.volta); carregar()
           })} />
       )}
     </div>
@@ -767,7 +804,7 @@ function Ajuste({ p, ocupado, onClose, onSalvar }) {
 }
 
 // ══ NOVA VENDA ════════════════════════════════════════
-function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecarregar }) {
+function NovaVenda({ ativos, inicial, clientes, taxas, crediarios = [], credFixo = null, onClose, onFeita, onRecarregar }) {
   // a chave nasce quando a venda abre: o mesmo envio repetido (toque duplo,
   // internet que cai e volta) é reconhecido pelo banco como a mesma venda
   const chave = useRef(novaChave())
@@ -777,13 +814,14 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
   const [busca, setBusca] = useState('')
   const [escolher, setEscolher] = useState(inicial.length === 0)
   const [desconto, setDesconto] = useState('')
-  const [cliente, setCliente] = useState('')
-  const [tel, setTel] = useState('')
+  const [cliente, setCliente] = useState(credFixo?.cliente_nome || '')
+  const [tel, setTel] = useState(credFixo?.cliente_telefone || '')
   const [data, setData] = useState(hoje)
-  const [forma, setForma] = useState('')
+  const [forma, setForma] = useState(credFixo ? 'a_receber' : '')
   const [parcelas, setParcelas] = useState(1)
   const [taxa, setTaxa] = useState('')
-  const [venc, setVenc] = useState(() => somaDias(hoje(), 30))
+  const [venc, setVenc] = useState(() => (credFixo && proximaAberta(credFixo, hoje())) || somaDias(hoje(), 30))
+  const [credEscolha, setCredEscolha] = useState(credFixo?.id || null) // id do crediário ou 'novo'
   const [obs, setObs] = useState('')
   const [erro, setErro] = useState('')
 
@@ -793,7 +831,15 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
   const taxaPadrao = (f, n) => f === 'debito' ? taxas.debito : f === 'credito' ? (n > 1 ? taxas.credito_parcelado : taxas.credito_1x) : 0
   const escolherForma = f => { setForma(f); setErro(''); const n = f === 'credito' || f === 'a_receber' ? parcelas : 1; setTaxa(paraCampo(taxaPadrao(f, n) || '')) }
   const mudarParcelas = n => { setParcelas(n); if (forma === 'credito') setTaxa(paraCampo(taxaPadrao('credito', n) || '')) }
-  const mudarData = v => { setData(v); if (v) setVenc(somaDias(v, 30)) }
+  // crediário: a cliente já tem crediário aberto? (cadastro do salão, telefone ou nome)
+  const cliId = useMemo(() => clientes.find(x => semAcento(x.full_name) === semAcento(cliente) && semAcento(cliente) !== 'cliente')?.id || null, [clientes, cliente])
+  const credsDaCliente = useMemo(() => forma === 'a_receber' && !credFixo && cliente.trim()
+    ? crediarios.filter(c => mesmaCliente(c, { nome: cliente, tel, cliId })) : [], [forma, credFixo, cliente, tel, cliId, crediarios])
+  const credSel = credFixo || credsDaCliente.find(c => c.id === credEscolha) || null
+  const novoCred = forma === 'a_receber' && !credSel && (credsDaCliente.length === 0 || credEscolha === 'novo')
+  const vencPadrao = (dt, c) => (c && proximaAberta(c, dt)) || somaDias(dt, 30)
+  const escolherCred = id => { setCredEscolha(id); setErro(''); setVenc(vencPadrao(data, id === 'novo' ? null : crediarios.find(c => c.id === id))) }
+  const mudarData = v => { setData(v); if (v) setVenc(vencPadrao(v, credSel)) }
   const mudarCliente = v => {
     setCliente(v); setErro('')
     const c = clientes.find(x => (x.full_name || '').trim().toLowerCase() === v.trim().toLowerCase())
@@ -839,8 +885,9 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
     if (Number.isNaN(valor(desconto)) || desc < 0) return setErro('Desconto inválido.')
     if (desc > subtotal) return setErro('O desconto é maior que o valor das peças.')
     if (!forma) return setErro('Escolha a forma de pagamento.')
-    if (forma === 'a_receber' && !cliente.trim()) return setErro('Para vender a receber, informe o nome da cliente.')
-    if (forma === 'a_receber' && !(total > 0)) return setErro('Venda a receber precisa ter valor.')
+    if (forma === 'a_receber' && !cliente.trim()) return setErro('Para vender no crediário, informe o nome da cliente.')
+    if (forma === 'a_receber' && !credSel && !novoCred) return setErro('Essa cliente já tem crediário aberto: escolha incluir nele ou abrir um novo.')
+    if (forma === 'a_receber' && !(total > 0)) return setErro('Venda no crediário precisa ter valor.')
     if (Number.isNaN(valor(taxa)) || taxaPct < 0 || taxaPct >= 30) return setErro('Taxa da maquininha inválida.')
     if (!data) return setErro('Informe a data da venda.')
     if (forma === 'a_receber' && venc && venc < data) return setErro('O 1º vencimento não pode ser antes da venda.')
@@ -850,6 +897,7 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
       const r = await api('vender', {
         chave_idem: chave.current, data, forma_pagamento: forma, parcelas: nParc, desconto: desc, taxa_pct: taxaPct,
         cliente_nome: cliente, cliente_telefone: tel, primeiro_vencimento: forma === 'a_receber' ? venc : null, observacao: obs,
+        crediario_id: forma === 'a_receber' ? (credSel?.id || null) : null, cliente_id: novoCred ? cliId : null,
         itens: itens.map(x => ({ produto_id: x.produto_id, quantidade: x.quantidade, preco_unit: valor(x.preco) })),
       })
       if (!r.ok) {
@@ -862,7 +910,7 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
   }
 
   return (
-    <Janela titulo="Nova venda" largo onClose={onClose}>
+    <Janela titulo={credFixo ? 'Incluir peças no crediário' : 'Nova venda'} sub={credFixo ? `${credFixo.cliente_nome} · aberto em ${dataBR(diaDe(credFixo.criado_em))}` : undefined} largo onClose={onClose}>
       {/* peças */}
       <Rot c={`Peças${itens.length ? ` · ${itens.reduce((s, x) => s + x.quantidade, 0)}` : ''}`} />
       {itens.length > 0 && (
@@ -912,11 +960,13 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
       )}
 
       {/* pagamento */}
-      <Rot c="Forma de pagamento" />
-      <div className="lj-pills" role="radiogroup" aria-label="Forma de pagamento">
-        {FORMAS.map(f => <button key={f.id} role="radio" aria-checked={forma === f.id} className={`lj-pill${forma === f.id ? ' on' : ''}`} onClick={() => escolherForma(f.id)}>{f.rot}</button>)}
-      </div>
-      {(forma === 'credito' || forma === 'a_receber') && (
+      {!credFixo && <>
+        <Rot c="Forma de pagamento" />
+        <div className="lj-pills" role="radiogroup" aria-label="Forma de pagamento">
+          {FORMAS.map(f => <button key={f.id} role="radio" aria-checked={forma === f.id} className={`lj-pill${forma === f.id ? ' on' : ''}`} onClick={() => escolherForma(f.id)}>{f.rot}</button>)}
+        </div>
+      </>}
+      {forma === 'credito' && (
         <div className="lj-grid2">
           <div>
             <Rot c="Parcelas" htmlFor="lj-parc" />
@@ -924,28 +974,23 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
               {Array.from({ length: 12 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n === 1 ? 'À vista (1x)' : `${n}x`}</option>)}
             </select>
           </div>
-          {forma === 'a_receber' ? (
-            <div><Rot c="1º vencimento" htmlFor="lj-venc" /><input id="lj-venc" type="date" className="inp" value={venc} min={data} onChange={e => setVenc(e.target.value)} /></div>
-          ) : (
-            <div><Rot c="Taxa da maquininha %" htmlFor="lj-taxa" /><CampoValor id="lj-taxa" v={taxa} set={setTaxa} ph="0" /></div>
-          )}
+          <div><Rot c="Taxa da maquininha %" htmlFor="lj-taxa" /><CampoValor id="lj-taxa" v={taxa} set={setTaxa} ph="0" /></div>
         </div>
       )}
       {forma === 'debito' && (
         <div style={{ maxWidth: 220 }}><Rot c="Taxa da maquininha %" htmlFor="lj-taxa" /><CampoValor id="lj-taxa" v={taxa} set={setTaxa} ph="0" /></div>
       )}
-      {forma === 'a_receber' && <div className="lj-dica">A cliente leva a peça agora e paga depois. As parcelas aparecem em <b>A receber</b>, com o vencimento de cada uma.</div>}
 
       {/* cliente */}
       <div className="lj-grid2">
         <div>
           <Rot c={forma === 'a_receber' ? 'Cliente (obrigatório)' : 'Cliente (opcional)'} htmlFor="lj-cli" />
-          <input id="lj-cli" className="inp" list="lj-clis" value={cliente} onChange={e => mudarCliente(e.target.value)} placeholder="Nome" maxLength={80} autoComplete="off" />
+          <input id="lj-cli" className="inp" list="lj-clis" value={cliente} onChange={e => mudarCliente(e.target.value)} placeholder="Nome" maxLength={80} autoComplete="off" disabled={!!credFixo} />
           <datalist id="lj-clis">{nomesCli.map(n => <option key={n} value={n} />)}</datalist>
         </div>
         <div>
           <Rot c="Telefone" htmlFor="lj-tel" />
-          <input id="lj-tel" className="inp" type="tel" inputMode="tel" value={tel} onChange={e => setTel(e.target.value)} placeholder="(41) 9…" maxLength={30} />
+          <input id="lj-tel" className="inp" type="tel" inputMode="tel" value={tel} onChange={e => setTel(e.target.value)} placeholder="(41) 9…" maxLength={30} disabled={!!credFixo} />
         </div>
         <div>
           <Rot c="Desconto (R$)" htmlFor="lj-desc" />
@@ -956,6 +1001,10 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
           <input id="lj-data" type="date" className="inp" value={data} max={hoje()} onChange={e => mudarData(e.target.value)} />
         </div>
       </div>
+      {forma === 'a_receber' && (
+        <PlanoCrediario cliente={cliente} creds={credsDaCliente} credFixo={credFixo} credSel={credSel} credEscolha={credEscolha} onEscolher={escolherCred}
+          parcelas={parcelas} setParcelas={mudarParcelas} venc={venc} setVenc={setVenc} data={data} total={total} />
+      )}
       <Rot c="Observação (opcional)" htmlFor="lj-obs" />
       <input id="lj-obs" className="inp" value={obs} onChange={e => setObs(e.target.value)} placeholder="Ex.: presente, embrulhar" maxLength={200} />
 
@@ -977,6 +1026,62 @@ function NovaVenda({ ativos, inicial, clientes, taxas, onClose, onFeita, onRecar
         </button>
       </div>
     </Janela>
+  )
+}
+
+// Crediário na venda: escolher o crediário, parcelas, 1º vencimento e ver como fica mês a mês
+function PlanoCrediario({ cliente, creds, credFixo, credSel, credEscolha, onEscolher, parcelas, setParcelas, venc, setVenc, data, total }) {
+  const hj = hoje()
+  // meses: o que a cliente já tinha em aberto + as parcelas desta compra
+  const linhas = {}
+  if (credSel) for (const m of resumoCred(credSel, hj).meses) if (m.aberto > 0) (linhas[m.mes] ||= { mes: m.mes, antes: 0, nova: 0 }).antes += m.aberto
+  if (total > 0 && venc) {
+    const { base, primeira } = dividir(total, parcelas)
+    for (let i = 0; i < parcelas; i++) { const k = somaMeses(venc, i).slice(0, 7); (linhas[k] ||= { mes: k, antes: 0, nova: 0 }).nova += i === 0 ? primeira : base }
+  }
+  const meses = Object.values(linhas).sort((a, b) => a.mes.localeCompare(b.mes))
+  return (
+    <div>
+      {!credFixo && creds.length > 0 && <>
+        <Rot c={`${cliente.split(' ')[0]} já tem crediário aberto`} />
+        <div className="lj-opcoes" role="radiogroup" aria-label="Crediário">
+          {creds.map(c => {
+            const rs = resumoCred(c, hj)
+            return (
+              <button key={c.id} role="radio" aria-checked={credEscolha === c.id} className={`lj-opcao${credEscolha === c.id ? ' on' : ''}`} onClick={() => onEscolher(c.id)}>
+                <b>Incluir no crediário aberto em {dataBR(diaDe(c.criado_em))}</b>
+                <span>Falta {brl(rs.saldo)}{rs.proxima ? ` · próxima ${dataCurta(rs.proxima.venc)}` : ''}</span>
+              </button>
+            )
+          })}
+          <button role="radio" aria-checked={credEscolha === 'novo'} className={`lj-opcao${credEscolha === 'novo' ? ' on' : ''}`} onClick={() => onEscolher('novo')}>
+            <b>Abrir novo crediário</b><span>Parcelas separadas das que ela já tem</span>
+          </button>
+        </div>
+      </>}
+      <div className="lj-grid2">
+        <div>
+          <Rot c="Parcelas desta compra" htmlFor="lj-parc" />
+          <select id="lj-parc" className="sel" value={parcelas} onChange={e => setParcelas(Number(e.target.value))}>
+            {Array.from({ length: 24 }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n === 1 ? '1x (uma vez)' : `${n}x`}</option>)}
+          </select>
+        </div>
+        <div><Rot c="1º vencimento" htmlFor="lj-venc" /><input id="lj-venc" type="date" className="inp" value={venc} min={data} onChange={e => setVenc(e.target.value)} /></div>
+      </div>
+      {credSel
+        ? <div className="lj-dica">As parcelas desta compra se somam às que já vencem no mesmo mês. A 1ª vem marcada na próxima parcela em aberto da cliente.</div>
+        : <div className="lj-dica">A cliente leva a peça agora e paga depois. As parcelas aparecem na aba <b>Crediário</b>.</div>}
+      {credSel && meses.length > 0 && (
+        <div className="lj-plano" aria-live="polite">
+          <div className="lj-plano-l lj-plano-h"><span>Mês</span><span>Já tinha</span><span>Esta compra</span><span>Fica</span></div>
+          {meses.map(m => (
+            <div key={m.mes} className="lj-plano-l">
+              <span>{nomeMesCurto(m.mes)}</span><span>{m.antes ? brl(m.antes) : '—'}</span><span>{m.nova ? brl(m.nova) : '—'}</span><b>{brl(m.antes + m.nova)}</b>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -1090,71 +1195,131 @@ function VerVenda({ v, ocupado, onClose, onCancelar }) {
   )
 }
 
-// ══ A RECEBER ═════════════════════════════════════════
+// ══ CREDIÁRIO ═════════════════════════════════════════
+// Crediário = conta da cliente. Cada compra tem o próprio parcelamento; as
+// parcelas que vencem no mesmo mês se somam numa parcela só para a cliente.
 function soDigitos(t) { return String(t || '').replace(/\D/g, '') }
-function linkWhats(r) {
-  const tel = soDigitos(r.venda?.cliente_telefone)
-  if (tel.length < 10) return null
+const semAcento = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim()
+const fone = s => soDigitos(s).slice(-11)
+// mesma cliente: pelo cadastro do salão; senão pelo telefone; senão pelo nome
+function mesmaCliente(c, { nome, tel, cliId }) {
+  if (cliId && c.cliente_id) return c.cliente_id === cliId
+  const t = fone(tel)
+  if (t.length >= 10 && fone(c.cliente_telefone) === t) return true
+  return !!semAcento(nome) && semAcento(c.cliente_nome) === semAcento(nome)
+}
+// soma n meses mantendo o dia (31/01 + 1 mês = 28/02), igual ao banco
+function somaMeses(iso, n) {
+  const [a, m, d] = iso.split('-').map(Number)
+  const alvo = new Date(a, m - 1 + n, 1)
+  const ult = new Date(alvo.getFullYear(), alvo.getMonth() + 1, 0).getDate()
+  return isoDe(new Date(alvo.getFullYear(), alvo.getMonth(), Math.min(d, ult)))
+}
+const nomeMesCurto = ym => { const t = new Date(+ym.slice(0, 4), +ym.slice(5) - 1, 1).toLocaleDateString('pt-BR', { month: 'short', year: '2-digit' }).replace('.', ''); return t.charAt(0).toUpperCase() + t.slice(1) }
+const diaDe = ts => ts ? isoDe(new Date(ts)) : ''
+
+// meses do crediário, com o valor somado de todas as compras (canceladas ficam de fora)
+function resumoCred(c, hj) {
+  const compras = (c.vendas || []).filter(v => v.status === 'concluida').sort((a, b) => a.criado_em.localeCompare(b.criado_em))
+  const mapa = {}
+  for (const v of compras) {
+    for (const r of v.recebiveis || []) {
+      const k = r.vencimento.slice(0, 7)
+      const m = (mapa[k] ||= { mes: k, venc: r.vencimento, valor: 0, aberto: 0, pago: 0, partes: [], pagoEm: null, forma: null, por: null })
+      if (r.vencimento < m.venc) m.venc = r.vencimento
+      m.valor += Number(r.valor)
+      if (r.pago_em) { m.pago += Number(r.valor); m.pagoEm = r.pago_em; m.forma = r.forma_recebimento; m.por = r.recebido_por } else m.aberto += Number(r.valor)
+      m.partes.push(Number(r.valor))
+    }
+  }
+  const meses = Object.values(mapa).sort((a, b) => a.mes.localeCompare(b.mes)).map(m => ({ ...m, valor: r2(m.valor), aberto: r2(m.aberto), pago: r2(m.pago) }))
+  const abertos = meses.filter(m => m.aberto > 0)
+  return {
+    compras, meses,
+    total: r2(compras.reduce((s, v) => s + Number(v.total), 0)),
+    pago: r2(meses.reduce((s, m) => s + m.pago, 0)),
+    saldo: r2(abertos.reduce((s, m) => s + m.aberto, 0)),
+    proxima: abertos[0] || null,
+    atrasados: abertos.filter(m => m.venc < hj),
+  }
+}
+// 1ª parcela sugerida para uma compra nova no crediário: a próxima em aberto a partir da data
+function proximaAberta(c, data) {
+  let min = null
+  for (const v of c.vendas || []) if (v.status === 'concluida') for (const r of v.recebiveis || []) if (!r.pago_em && r.vencimento >= data && (!min || r.vencimento < min)) min = r.vencimento
+  return min
+}
+function quandoVence(venc, hj) {
+  const n = diasEntre(hj, venc)
+  if (n < 0) return { t: `Vencida há ${-n} dia${n === -1 ? '' : 's'}`, cor: C.danger, bg: C.dangerPale }
+  if (n === 0) return { t: 'Vence hoje', cor: C.amber, bg: C.amberPale }
+  if (n <= 7) return { t: `Vence em ${n} dia${n === 1 ? '' : 's'}`, cor: C.amber, bg: C.amberPale }
+  return { t: `Vence ${dataBR(venc)}`, cor: C.onSurfaceMed, bg: C.surfaceLow }
+}
+function linkWhats(c, m) {
+  const tel = soDigitos(c.cliente_telefone)
+  if (tel.length < 10 || !m) return null
   const num = tel.length <= 11 ? `55${tel}` : tel
-  const msg = `Olá, ${(r.venda?.cliente_nome || '').split(' ')[0]}! Passando para lembrar da parcela ${r.parcela} de ${r.venda?.parcelas} da sua joia, no valor de ${brl(r.valor)}, com vencimento em ${dataBR(r.vencimento)}. Obrigada! 💎`
+  const msg = `Olá, ${(c.cliente_nome || '').split(' ')[0]}! Passando para lembrar da parcela do seu crediário de joias, no valor de ${brl(m.aberto)}, com vencimento em ${dataBR(m.venc)}. Obrigada! 💎`
   return `https://wa.me/${num}?text=${encodeURIComponent(msg)}`
 }
-function AReceber({ abertos, recebidos, mes, hj, ocupado, onReceber, onDesfazer }) {
+
+function Crediarios({ crediarios, abertos, recebidos, mes, hj, ocupado, onAbrir, onReceberMes, onDesfazerMes }) {
   const totalAberto = abertos.reduce((s, r) => s + Number(r.valor), 0)
   const vencido = abertos.filter(r => r.vencimento < hj)
   const fimMes = limitesMes(hj.slice(0, 7)).ate
   const esteMes = abertos.filter(r => r.vencimento >= hj && r.vencimento <= fimMes)
   const totalRecebido = recebidos.reduce((s, r) => s + Number(r.valor), 0)
-  const quando = r => {
-    const n = diasEntre(hj, r.vencimento)
-    if (n < 0) return { t: `Vencida há ${-n} dia${n === -1 ? '' : 's'}`, cor: C.danger, bg: C.dangerPale }
-    if (n === 0) return { t: 'Vence hoje', cor: C.amber, bg: C.amberPale }
-    if (n <= 7) return { t: `Vence em ${n} dia${n === 1 ? '' : 's'}`, cor: C.amber, bg: C.amberPale }
-    return { t: `Vence ${dataBR(r.vencimento)}`, cor: C.onSurfaceMed, bg: C.surfaceLow }
+  const lista = crediarios.map(c => ({ c, rs: resumoCred(c, hj) }))
+    .sort((a, b) => (a.rs.proxima?.venc || '9').localeCompare(b.rs.proxima?.venc || '9'))
+  // recebidos do mês, juntando as parcelas do mesmo crediário e mês
+  const grupos = {}
+  for (const r of recebidos) {
+    const k = `${r.venda?.crediario_id}|${r.vencimento.slice(0, 7)}|${r.pago_em}`
+    const g = (grupos[k] ||= { k, cred: r.venda?.crediario_id, mes: r.vencimento.slice(0, 7), pagoEm: r.pago_em, forma: r.forma_recebimento, por: r.recebido_por, cliente: r.venda?.cliente_nome, valor: 0 })
+    g.valor += Number(r.valor)
   }
+  const recebidosAgrup = Object.values(grupos).sort((a, b) => b.pagoEm.localeCompare(a.pagoEm))
   return (
     <>
       <div className="kpi-grid">
-        <div className="kpi"><div className="kpi-v" style={{ fontSize: 22 }}>{brl(totalAberto)}</div><div className="kpi-l">Em aberto</div><div className="lj-kpi-s">{abertos.length} parcela{abertos.length === 1 ? '' : 's'}</div></div>
-        <div className="kpi"><div className="kpi-v" style={{ fontSize: 22, color: vencido.length ? C.danger : undefined }}>{brl(vencido.reduce((s, r) => s + Number(r.valor), 0))}</div><div className="kpi-l">Vencido</div><div className="lj-kpi-s">{vencido.length} parcela{vencido.length === 1 ? '' : 's'}</div></div>
+        <div className="kpi"><div className="kpi-v" style={{ fontSize: 22 }}>{brl(totalAberto)}</div><div className="kpi-l">Em aberto</div><div className="lj-kpi-s">{crediarios.length} crediário{crediarios.length === 1 ? '' : 's'} ativo{crediarios.length === 1 ? '' : 's'}</div></div>
+        <div className="kpi"><div className="kpi-v" style={{ fontSize: 22, color: vencido.length ? C.danger : undefined }}>{brl(vencido.reduce((s, r) => s + Number(r.valor), 0))}</div><div className="kpi-l">Vencido</div></div>
         <div className="kpi"><div className="kpi-v" style={{ fontSize: 22 }}>{brl(esteMes.reduce((s, r) => s + Number(r.valor), 0))}</div><div className="kpi-l">Vence este mês</div></div>
         <div className="kpi"><div className="kpi-v" style={{ fontSize: 22, color: C.success }}>{brl(totalRecebido)}</div><div className="kpi-l">Recebido</div><div className="lj-kpi-s">{nomeMes(mes)}</div></div>
       </div>
 
       <div className="card">
-        <div className="card-hd"><span className="ch">Em aberto</span></div>
-        {abertos.length === 0 ? <div className="lj-vazio" style={{ paddingTop: 10 }}>Nenhuma parcela em aberto.</div> : abertos.map(r => {
-          const wa = linkWhats(r)
-          return (
-            <div key={r.id} className="lj-row" style={{ cursor: 'default' }}>
+        <div className="card-hd"><span className="ch">Crediários ativos</span></div>
+        {lista.length === 0 ? <div className="lj-vazio" style={{ paddingTop: 10 }}>Nenhum crediário em aberto. Para abrir, faça uma venda e escolha <b>Crediário</b>.</div> : lista.map(({ c, rs }) => (
+          <div key={c.id} className="lj-prod">
+            <button className="lj-row" onClick={() => onAbrir(c)}>
               <div className="lj-mid">
-                <div className="lj-nome">{r.venda?.cliente_nome || 'Cliente'}</div>
-                <div className="lj-sub">Parcela {r.parcela} de {r.venda?.parcelas} · venda de {dataCurta(r.venda?.data)}</div>
-                <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <Chip s={quando(r)} />
-                  {wa && <a className="lj-wa" href={wa} target="_blank" rel="noopener noreferrer">Lembrar no WhatsApp</a>}
-                </div>
+                <div className="lj-nome">{c.cliente_nome}</div>
+                <div className="lj-sub">{rs.compras.length} compra{rs.compras.length === 1 ? '' : 's'} · aberto em {dataBR(diaDe(c.criado_em))} · falta {brl(rs.saldo)}</div>
+                {rs.proxima && <div style={{ marginTop: 6, display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <Chip s={quandoVence(rs.proxima.venc, hj)} />
+                  {rs.atrasados.length > 1 && <Chip s={{ t: `${rs.atrasados.length} meses em atraso`, cor: C.danger, bg: C.dangerPale }} />}
+                </div>}
               </div>
-              <div style={{ textAlign: 'right' }}>
-                <div className="lj-val">{brl(r.valor)}</div>
-                <button className="btn btn-sm lj-ok" style={{ marginTop: 6 }} onClick={() => onReceber(r)}>Recebi</button>
-              </div>
-            </div>
-          )
-        })}
+              <div className="lj-val">{rs.proxima ? brl(rs.proxima.aberto) : '—'}<small style={{ color: C.onSurfaceLow }}>{rs.proxima ? nomeMesCurto(rs.proxima.mes) : ''}</small></div>
+            </button>
+            {rs.proxima && <button className="btn btn-sm lj-ok" style={{ marginRight: 12 }} disabled={ocupado} onClick={() => onReceberMes(c, rs.proxima)} aria-label={`Recebi ${c.cliente_nome}`}>Recebi</button>}
+          </div>
+        ))}
       </div>
 
       <div className="card">
-        <div className="card-hd"><span className="ch">Recebidos em <span>{nomeMes(mes)}</span></span></div>
-        {recebidos.length === 0 ? <div className="lj-vazio" style={{ paddingTop: 10 }}>Nada recebido neste mês.</div> : recebidos.map(r => (
-          <div key={r.id} className="lj-row" style={{ cursor: 'default' }}>
+        <div className="card-hd"><span className="ch">Recebidos em {nomeMes(mes)}</span></div>
+        {recebidosAgrup.length === 0 ? <div className="lj-vazio" style={{ paddingTop: 10 }}>Nada recebido neste mês.</div> : recebidosAgrup.map(g => (
+          <div key={g.k} className="lj-row" style={{ cursor: 'default' }}>
             <div className="lj-mid">
-              <div className="lj-nome">{r.venda?.cliente_nome || 'Cliente'}</div>
-              <div className="lj-sub">Parcela {r.parcela} de {r.venda?.parcelas} · recebida {dataCurta(r.pago_em)} no {ROT_FORMA[r.forma_recebimento] || '—'}{r.recebido_por ? ` · ${r.recebido_por}` : ''}</div>
+              <div className="lj-nome">{g.cliente || 'Cliente'}</div>
+              <div className="lj-sub">Parcela de {nomeMesCurto(g.mes)} · recebida {dataCurta(g.pagoEm)} no {ROT_FORMA[g.forma] || '—'}{g.por ? ` · ${g.por}` : ''}</div>
             </div>
             <div style={{ textAlign: 'right' }}>
-              <div className="lj-val" style={{ color: C.success }}>{brl(r.valor)}</div>
-              <button className="btn btn-sm btn-ghost" style={{ marginTop: 4, color: C.onSurfaceLow }} disabled={ocupado} onClick={() => onDesfazer(r)}>Desfazer</button>
+              <div className="lj-val" style={{ color: C.success }}>{brl(g.valor)}</div>
+              {g.cred && <button className="btn btn-sm btn-ghost" style={{ marginTop: 4, color: C.onSurfaceLow }} disabled={ocupado} onClick={() => onDesfazerMes(g.cred, g.mes)}>Desfazer</button>}
             </div>
           </div>
         ))}
@@ -1163,20 +1328,88 @@ function AReceber({ abertos, recebidos, mes, hj, ocupado, onReceber, onDesfazer 
   )
 }
 
-function Receber({ r, ocupado, onClose, onSalvar }) {
+function VerCrediario({ c, hj, ocupado, onClose, onIncluir, onReceberMes, onDesfazerMes, onCancelarCompra }) {
+  const rs = resumoCred(c, hj)
+  const [confirma, setConfirma] = useState(null)
+  const [erro, setErro] = useState('')
+  const wa = linkWhats(c, rs.proxima)
+  return (
+    <Janela titulo={c.cliente_nome} sub={`Crediário aberto em ${dataBR(diaDe(c.criado_em))}${c.cliente_telefone ? ` · ${c.cliente_telefone}` : ''}`} largo onClose={onClose}>
+      <div className="lj-info" style={{ marginTop: 4 }}>
+        <div><span>Comprou</span><b>{brl(rs.total)}</b></div>
+        <div><span>Já pagou</span><b style={{ color: C.success }}>{brl(rs.pago)}</b></div>
+        <div><span>Falta</span><b>{brl(rs.saldo)}</b></div>
+      </div>
+      <div className="lj-acoes">
+        <button className="btn btn-primary" onClick={onIncluir}>+ Incluir peças</button>
+        {wa && <a className="btn btn-ghost lj-ok" style={{ textDecoration: 'none' }} href={wa} target="_blank" rel="noopener noreferrer">Lembrar no WhatsApp</a>}
+      </div>
+
+      <Rot c={`Parcelas · ${rs.meses.filter(m => m.aberto === 0).length} de ${rs.meses.length} pagas`} />
+      <div style={{ border: `1px solid ${C.surfaceLow}`, borderRadius: 14, overflow: 'hidden' }}>
+        {rs.meses.map(m => {
+          const pago = m.aberto === 0
+          return (
+            <div key={m.mes} className="lj-parc" style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 14px', borderTop: `1px solid ${C.surfaceLow}` }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>{nomeMesCurto(m.mes)}</div>
+                <div className="lj-sub" style={{ marginTop: 1 }}>
+                  {pago ? `recebida ${dataCurta(m.pagoEm)} no ${ROT_FORMA[m.forma] || '—'}` : `vence ${dataCurta(m.venc)}`}
+                  {!pago && m.pago > 0 ? ` · ${brl(m.pago)} já recebido` : ''}
+                </div>
+                {m.partes.length > 1 && <div className="lj-sub" style={{ marginTop: 1, whiteSpace: 'nowrap' }}>{m.partes.map(brl).join(' + ')}</div>}
+              </div>
+              <b style={{ whiteSpace: 'nowrap', color: pago ? C.success : C.onSurface }}>{brl(pago ? m.valor : m.aberto)}{pago ? ' ✓' : ''}</b>
+              {pago
+                ? <button className="btn btn-sm btn-ghost" style={{ color: C.onSurfaceLow }} disabled={ocupado} onClick={() => onDesfazerMes(c.id, m.mes)}>Desfazer</button>
+                : <button className="btn btn-sm lj-ok" disabled={ocupado} onClick={() => onReceberMes(c, m)}>Recebi</button>}
+            </div>
+          )
+        })}
+      </div>
+
+      <Rot c={`Compras · ${rs.compras.length}`} />
+      {(c.vendas || []).slice().sort((a, b) => a.criado_em.localeCompare(b.criado_em)).map(v => {
+        const canc = v.status === 'cancelada'
+        return (
+          <div key={v.id} style={{ padding: '10px 0', borderTop: `1px solid ${C.surfaceLow}`, opacity: canc ? .55 : 1 }}>
+            <div className="lj-linha" style={{ padding: 0 }}>
+              <span><b>{dataBR(v.data)}</b> · {v.parcelas}x{canc ? ' · cancelada' : ''}</span>
+              <b style={canc ? { textDecoration: 'line-through' } : undefined}>{brl(v.total)}</b>
+            </div>
+            <div className="lj-sub">{(v.itens || []).map(i => `${i.quantidade}× ${i.nome}`).join(', ')}{v.criado_por ? ` · ${v.criado_por}` : ''}</div>
+            {!canc && (confirma === v.id ? (
+              <div className="alert alert-amber">
+                Cancelar esta compra? As peças voltam para o estoque e as parcelas dela saem do crediário.
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button className="btn btn-sm" style={{ background: C.danger, color: '#fff', flex: 1 }} disabled={ocupado} onClick={() => onCancelarCompra(v, setErro)}>{ocupado ? 'Cancelando…' : 'Sim, cancelar'}</button>
+                  <button className="btn btn-sm btn-ghost" style={{ flex: 1 }} onClick={() => { setConfirma(null); setErro('') }}>Voltar</button>
+                </div>
+              </div>
+            ) : <button className="btn btn-sm btn-danger" style={{ marginTop: 4, padding: '4px 0' }} onClick={() => { setConfirma(v.id); setErro('') }}>Cancelar esta compra</button>)}
+          </div>
+        )
+      })}
+      <Erro c={erro} />
+    </Janela>
+  )
+}
+
+function ReceberMes({ c, m, ocupado, onClose, onSalvar }) {
   const [quando, setQuando] = useState(hoje)
   const [forma, setForma] = useState('')
   const [erro, setErro] = useState('')
   const salvar = () => {
     if (!forma) return setErro('Escolha como recebeu.')
     if (!quando) return setErro('Informe a data.')
-    onSalvar({ id: r.id, forma, pago_em: quando }, setErro)
+    onSalvar({ crediario_id: c.id, mes: m.mes, forma, pago_em: quando }, setErro)
   }
   return (
-    <Janela titulo="Registrar recebimento" sub={`${r.venda?.cliente_nome || 'Cliente'} · parcela ${r.parcela} de ${r.venda?.parcelas}`} onClose={onClose}>
+    <Janela titulo="Registrar recebimento" sub={`${c.cliente_nome} · parcela de ${nomeMesCurto(m.mes)}`} onClose={onClose}>
       <div className="lj-resumo" style={{ marginTop: 4 }}>
-        <div className="lj-linha tot" style={{ borderTop: 'none', marginTop: 0, paddingTop: 0 }}><span>Valor</span><span>{brl(r.valor)}</span></div>
-        <div className="lj-linha"><span>Vencimento</span><b>{dataBR(r.vencimento)}</b></div>
+        <div className="lj-linha tot" style={{ borderTop: 'none', marginTop: 0, paddingTop: 0 }}><span>Valor</span><span>{brl(m.aberto)}</span></div>
+        {m.partes.length > 1 && <div className="lj-linha"><span>Soma das compras</span><b>{m.partes.map(brl).join(' + ')}</b></div>}
+        <div className="lj-linha"><span>Vencimento</span><b>{dataBR(m.venc)}</b></div>
       </div>
       <Rot c="Recebeu como" />
       <div className="lj-pills" role="radiogroup" aria-label="Recebeu como">
@@ -1185,7 +1418,7 @@ function Receber({ r, ocupado, onClose, onSalvar }) {
       <Rot c="Data do recebimento" htmlFor="lj-rq" />
       <input id="lj-rq" type="date" className="inp" value={quando} max={hoje()} onChange={e => setQuando(e.target.value)} />
       <Erro c={erro} />
-      <button className="btn btn-primary" style={{ width: '100%', marginTop: 20, padding: 14 }} disabled={ocupado} onClick={salvar}>{ocupado ? 'Salvando…' : `Confirmar ${brl(r.valor)} recebido`}</button>
+      <button className="btn btn-primary" style={{ width: '100%', marginTop: 20, padding: 14 }} disabled={ocupado} onClick={salvar}>{ocupado ? 'Salvando…' : `Confirmar ${brl(m.aberto)} recebido`}</button>
     </Janela>
   )
 }
