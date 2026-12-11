@@ -232,3 +232,25 @@ create unique index loja_produtos_slug_unico on public.loja_produtos (slug) wher
 -- Em seguida foram importadas as 37 peças de lib/joias-catalogo.js (slug, nome,
 -- categoria, preço, foto, descrição), com custo = preço ÷ 2 e a quantidade de
 -- cada uma lançada como entrada "Estoque inicial" (loja_entrada_estoque).
+
+-- ════════════════════════════════════════════════════════════════
+-- Migração "loja_crediarios" (11/12/2026): crediário = conta da cliente.
+-- Cada compra no crediário tem o próprio parcelamento; parcelas que vencem
+-- no mesmo mês se somam para a cliente ("Recebi" quita o mês inteiro).
+-- ════════════════════════════════════════════════════════════════
+create table public.loja_crediarios (
+  id uuid primary key default gen_random_uuid(),
+  cliente_nome text not null check (length(btrim(cliente_nome)) > 0),
+  cliente_telefone text,
+  cliente_id uuid references public.salon_clients(id) on delete set null,
+  criado_em timestamptz not null default now(),
+  criado_por text
+);
+alter table public.loja_crediarios enable row level security;
+revoke all on public.loja_crediarios from anon, authenticated;
+alter table public.loja_vendas add column crediario_id uuid references public.loja_crediarios(id);
+-- (as vendas a receber que já existiam viraram um crediário cada)
+alter table public.loja_vendas add constraint loja_vendas_crediario_ck
+  check ((forma_pagamento = 'a_receber') = (crediario_id is not null));
+-- loja_registrar_venda passou a aceitar p.crediario_id (incluir no crediário,
+-- 1ª parcela padrão = próxima em aberto) e p.cliente_id (cadastro do salão).

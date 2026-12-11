@@ -49,10 +49,23 @@ function traduz(e) {
     PARCELAS_INVALIDAS: 'Número de parcelas inválido.',
     TEM_PARCELA_PAGA: 'Essa venda já tem parcela recebida. Desfaça o recebimento antes de cancelar.',
     VENDA_NAO_ENCONTRADA: 'Venda não encontrada ou já cancelada.',
+    CREDIARIO_INEXISTENTE: 'Esse crediário não existe mais. Feche e abra a venda de novo.',
     AJUSTE_SEM_MOTIVO: 'Informe o motivo do ajuste.',
   }
   for (const k of Object.keys(mapa)) if (m.includes(k)) return mapa[k]
   return 'Não foi possível concluir. Tente novamente.'
+}
+
+// compras (não canceladas) de um crediário e os limites do mês "AAAA-MM"
+async function parcelasDoMes(sb, b) {
+  if (!uuidOk(b.crediario_id)) return { erro: erro('Crediário inválido.') }
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(b.mes || ''))) return { erro: erro('Mês inválido.') }
+  const { data, error } = await sb.from('loja_vendas').select('id').eq('crediario_id', b.crediario_id).eq('status', 'concluida')
+  if (error) return { erro: erro(traduz(error)) }
+  if (!data?.length) return { erro: erro('Crediário não encontrado.', 404) }
+  const [a, m] = b.mes.split('-').map(Number)
+  const fim = new Date(Date.UTC(a, m, 0)).getUTCDate()
+  return { ids: data.map(v => v.id), de: `${b.mes}-01`, ate: `${b.mes}-${String(fim).padStart(2, '0')}` }
 }
 
 async function lerVitrine(supabase) {
@@ -71,20 +84,24 @@ const acoes = {
   async dados(sb, b) {
     const de = dataOk(b.de) ? b.de : null, ate = dataOk(b.ate) ? b.ate : null
     if (!de || !ate || de > ate) return erro('Período inválido.')
-    const [prods, vendas, abertos, recebidos, taxas, vitrine] = await Promise.all([
+    const [prods, vendas, abertos, recebidos, taxas, vitrine, creds] = await Promise.all([
       sb.from('loja_produtos').select('*').order('nome'),
       sb.from('loja_vendas').select('*, itens:loja_venda_itens(*), recebiveis:loja_recebiveis(*)').gte('data', de).lte('data', ate)
         .order('data', { ascending: false }).order('criado_em', { ascending: false }),
-      sb.from('loja_recebiveis').select('*, venda:loja_vendas(cliente_nome,cliente_telefone,data,total,parcelas)')
+      sb.from('loja_recebiveis').select('*, venda:loja_vendas(cliente_nome,cliente_telefone,data,total,parcelas,crediario_id)')
         .is('pago_em', null).order('vencimento'),
-      sb.from('loja_recebiveis').select('*, venda:loja_vendas(cliente_nome,cliente_telefone,data,total,parcelas)')
+      sb.from('loja_recebiveis').select('*, venda:loja_vendas(cliente_nome,cliente_telefone,data,total,parcelas,crediario_id)')
         .gte('pago_em', de).lte('pago_em', ate).order('pago_em', { ascending: false }),
       lerTaxas(sb),
       lerVitrine(sb),
+      sb.from('loja_crediarios').select('*, vendas:loja_vendas(id,data,total,status,parcelas,criado_em,criado_por,itens:loja_venda_itens(nome,quantidade,preco_unit),recebiveis:loja_recebiveis(*))')
+        .order('criado_em'),
     ])
-    const falha = [prods, vendas, abertos, recebidos].find(r => r.error)
+    const falha = [prods, vendas, abertos, recebidos, creds].find(r => r.error)
     if (falha) return erro('Não consegui carregar a loja. Tente de novo.', 500)
-    return json({ ok: true, produtos: prods.data, vendas: vendas.data, abertos: abertos.data, recebidos: recebidos.data, taxas, vitrine })
+    // crediários ativos: os que ainda têm parcela em aberto numa compra não cancelada
+    const crediarios = creds.data.filter(c => (c.vendas || []).some(v => v.status === 'concluida' && (v.recebiveis || []).some(r => !r.pago_em)))
+    return json({ ok: true, produtos: prods.data, vendas: vendas.data, abertos: abertos.data, recebidos: recebidos.data, taxas, vitrine, crediarios })
   },
 
   async produto_salvar(sb, b, quem) {
@@ -155,7 +172,9 @@ const acoes = {
       limpos.push({ produto_id: it.produto_id, quantidade: q, preco_unit: p })
     }
     const parcelas = inteiro(b.parcelas || 1), desconto = dinheiro(b.desconto), taxa = pct(b.taxa_pct || 0)
-    if (!(parcelas >= 1 && parcelas <= 12)) return erro('Número de parcelas inválido.')
+    if (!(parcelas >= 1 && parcelas <= (b.forma_pagamento === 'a_receber' ? 24 : 12))) return erro('Número de parcelas inválido.')
+    if (b.crediario_id && !uuidOk(b.crediario_id)) return erro('Crediário inválido.')
+    if (b.cliente_id && !uuidOk(b.cliente_id)) return erro('Cliente inválida.')
     if (!(desconto >= 0)) return erro('Desconto inválido.')
     if (Number.isNaN(taxa)) return erro('Taxa da maquininha inválida.')
     if (b.forma_pagamento === 'a_receber' && b.primeiro_vencimento && !dataOk(b.primeiro_vencimento)) return erro('Data do 1º vencimento inválida.')
@@ -163,6 +182,7 @@ const acoes = {
       chave_idem: b.chave_idem, data: b.data, forma_pagamento: b.forma_pagamento, parcelas, desconto, taxa_pct: taxa,
       cliente_nome: texto(b.cliente_nome, 80), cliente_telefone: texto(b.cliente_telefone, 30),
       primeiro_vencimento: b.primeiro_vencimento || null, observacao: texto(b.observacao, 200), feito_por: quem, itens: limpos,
+      crediario_id: b.forma_pagamento === 'a_receber' ? (b.crediario_id || null) : null, cliente_id: b.cliente_id || null,
     }
     const { data, error } = await sb.rpc('loja_registrar_venda', { p })
     if (error) {
@@ -192,6 +212,31 @@ const acoes = {
       .eq('id', b.id).is('pago_em', null).select()
     if (error) return erro(traduz(error))
     if (!data?.length) return erro('Essa parcela já foi recebida.')
+    return json({ ok: true })
+  },
+
+  // crediário: "Recebi" quita o mês inteiro (todas as parcelas das compras do crediário que vencem nele)
+  async receber_mes(sb, b, quem) {
+    if (!FORMAS_RECEBER.includes(b.forma)) return erro('Escolha como recebeu.')
+    if (!dataOk(b.pago_em)) return erro('Data do recebimento inválida.')
+    const alvo = await parcelasDoMes(sb, b)
+    if (alvo.erro) return alvo.erro
+    const { data, error } = await sb.from('loja_recebiveis')
+      .update({ pago_em: b.pago_em, forma_recebimento: b.forma, recebido_por: quem })
+      .in('venda_id', alvo.ids).gte('vencimento', alvo.de).lte('vencimento', alvo.ate).is('pago_em', null).select()
+    if (error) return erro(traduz(error))
+    if (!data?.length) return erro('Essa parcela já foi recebida.')
+    return json({ ok: true, valor: data.reduce((s, r) => s + Number(r.valor), 0) })
+  },
+
+  async desfazer_mes(sb, b) {
+    const alvo = await parcelasDoMes(sb, b)
+    if (alvo.erro) return alvo.erro
+    const { data, error } = await sb.from('loja_recebiveis')
+      .update({ pago_em: null, forma_recebimento: null, recebido_por: null })
+      .in('venda_id', alvo.ids).gte('vencimento', alvo.de).lte('vencimento', alvo.ate).not('pago_em', 'is', null).select()
+    if (error) return erro(traduz(error))
+    if (!data?.length) return erro('Nada recebido nesse mês.')
     return json({ ok: true })
   },
 
